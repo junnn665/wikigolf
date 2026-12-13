@@ -33,6 +33,28 @@ const H = `フィボナッチ数 量子力学 相対性理論 光合成 ミト�
 const words = (s) => s.split(/\s+/).filter(Boolean).map((w) => w.replace(/_/g, ' '));
 export const TOPICS = { E: words(E), N: words(N), H: words(H) };
 
+// ジャンル別コース（#7）。slope は難しさの目安（数字が大きいほど難しい）
+const C = (s) => words(s);
+export const GENRES = {
+  history: { name: '日本史コース', slope: 118, words: C(`縄文時代 弥生時代 卑弥呼 聖徳太子 大化の改新 平安時代 源頼朝 鎌倉幕府 元寇 足利義満 応仁の乱 戦国時代 織田信長 豊臣秀吉 徳川家康 関ヶ原の戦い 本能寺の変 江戸時代 参勤交代 黒船来航 坂本龍馬 明治維新 西郷隆盛 日露戦争 大正デモクラシー 太平洋戦争 東京オリンピック_(1964年)`) },
+  animal: { name: '動物コース', slope: 112, words: C(`ネコ イヌ ライオン ゾウ キリン カバ ゴリラ ジャイアントパンダ ペンギン ホッキョクグマ イルカ クジラ サメ タコ イカ カブトムシ ミツバチ アリ カピバラ ナマケモノ ハリネズミ ダンゴムシ クマムシ アホウドリ ティラノサウルス 金魚 メダカ`) },
+  food: { name: 'グルメコース', slope: 110, words: C(`寿司 ラーメン カレーライス 天ぷら 納豆 味噌汁 うどん 蕎麦 餃子 焼肉 たこ焼き もんじゃ焼き 梅干し 羊羹 ずんだ餅 チョコレート コーヒー 紅茶 ピザ ハンバーガー パン チーズ 牛乳 トマト ジャガイモ イチゴ スイカ バナナ リンゴ`) },
+  science: { name: '理科・宇宙コース', slope: 128, words: C(`太陽 月 地球 火星 土星 冥王星 ブラックホール ハッブル宇宙望遠鏡 国際宇宙ステーション アポロ11号 ハレー彗星 オーロラ 虹 雷 光合成 ミトコンドリア 周期表 水素 酸素 ダイヤモンド 磁石 量子力学 相対性理論 円周率 素数 フィボナッチ数 人工知能 コンピュータ`) },
+  pop: { name: 'アニメ・ゲームコース', slope: 115, words: C(`ドラえもん ピカチュウ ポケットモンスター スーパーマリオブラザーズ テトリス 任天堂 スタジオジブリ となりのトトロ ゴジラ ウルトラマン 仮面ライダー ONE_PIECE ドラゴンボール 名探偵コナン 鬼滅の刃 進撃の巨人 サザエさん ハローキティ ミッキーマウス ルービックキューブ`) },
+  world: { name: '世界一周コース', slope: 120, words: C(`アメリカ合衆国 イギリス フランス イタリア エジプト 中華人民共和国 ピラミッド 万里の長城 エッフェル塔 コロッセオ ピサの斜塔 タージ・マハル マチュ・ピチュ モアイ ストーンヘンジ エベレスト 南極大陸 アマゾン川 ナイル川 太平洋`) },
+  people: { name: '偉人コース', slope: 124, words: C(`アルベルト・アインシュタイン レオナルド・ダ・ヴィンチ ナポレオン・ボナパルト クレオパトラ7世 ジャンヌ・ダルク チンギス・カン 始皇帝 孔子 釈迦 ガリレオ・ガリレイ アイザック・ニュートン チャールズ・ダーウィン トーマス・エジソン ライト兄弟 ウォルト・ディズニー 夏目漱石 芥川龍之介 宮沢賢治`) },
+  japan: { name: '和の文化コース', slope: 116, words: C(`相撲 忍者 武士 着物 茶道 書道 折り紙 花火 七夕 盆踊り 招き猫 だるま こけし 畳 箸 風呂敷 扇子 提灯 鳥居 狛犬 河童 天狗 なまはげ 流鏑馬 けん玉 温泉 回転寿司 カラオケ`) },
+};
+
+/** ジャンル別コースのお題 */
+export function genrePair(g, r = Math.random) {
+  const list = (GENRES[g] || GENRES.food).words;
+  const from = pick(list, r);
+  let to = from;
+  for (let i = 0; i < 20 && to === from; i++) to = pick(list, r);
+  return { start: from, goal: to };
+}
+
 export const LEVELS = {
   easy: { name: 'かんたん', from: ['E'], to: ['E'] },
   normal: { name: 'ふつう', from: ['E', 'N'], to: ['N', 'E'] },
@@ -41,6 +63,7 @@ export const LEVELS = {
 
 /** お題（スタートとゴール）をえらぶ */
 export function makePair(level = 'normal', r = Math.random) {
+  if (GENRES[level]) return genrePair(level, r);
   const lv = LEVELS[level] || LEVELS.normal;
   const pool = (keys) => keys.flatMap((k) => TOPICS[k]);
   const from = pick(pool(lv.from), r);

@@ -130,12 +130,12 @@ export function cleanHtml(html, { strict = false } = {}) {
   return { html: root.innerHTML, links: [...links] };
 }
 
-/** 記事があるか確かめて、正式なタイトル（転送先）を返す。なければ null */
-export async function resolve(title) {
-  const j = await api({ action: 'query', titles: norm(title), redirects: '1' });
+/** 記事があるか確かめて、正式なタイトル（転送先）を返す。なければ null（#2 曖昧さ回避ページも見分ける） */
+export async function resolve(title, { allowDisambig = true } = {}) {
+  const j = await api({ action: 'query', titles: norm(title), redirects: '1', prop: 'pageprops', ppprop: 'disambiguation' });
   const pg = j.query && j.query.pages && j.query.pages[0];
   if (!pg || pg.missing || pg.invalid || pg.ns !== 0) return null;
-  // 曖昧さ回避ページかどうかは pageprops で分かるが、ここではそのまま使う
+  if (!allowDisambig && pg.pageprops && 'disambiguation' in pg.pageprops) return null;
   return norm(pg.title);
 }
 
@@ -181,8 +181,24 @@ export async function backlinks(title, max = 1500) {
 }
 
 /** 記事内のリンク一覧だけ（本文を取らないぶん軽い） */
-export async function linksOf(title) {
-  const j = await api({ action: 'parse', page: norm(title), redirects: '1', prop: 'links' });
-  if (j.error) return [];
-  return ((j.parse && j.parse.links) || []).filter((l) => l.ns === 0 && l.exists).map((l) => norm(l.title));
+const linkCache = new Map();
+export function linksOf(title) {
+  const k = norm(title);
+  if (linkCache.has(k)) return linkCache.get(k);
+  const p = api({ action: 'parse', page: k, redirects: '1', prop: 'links' }).then((j) => {
+    if (j.error) return [];
+    return ((j.parse && j.parse.links) || []).filter((l) => l.ns === 0 && l.exists).map((l) => norm(l.title));
+  });
+  linkCache.set(k, p);
+  p.catch(() => linkCache.delete(k));
+  if (linkCache.size > 400) linkCache.delete(linkCache.keys().next().value);
+  return p;
+}
+
+const blCache = new Map();
+/** backlinks のキャッシュつき版 */
+export function backlinksCached(title, max = 2500) {
+  const k = `${norm(title)}|${max}`;
+  if (!blCache.has(k)) { const p = backlinks(title, max); blCache.set(k, p); p.catch(() => blCache.delete(k)); }
+  return blCache.get(k);
 }

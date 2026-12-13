@@ -5,7 +5,8 @@
 <script type="module">
   import { createFakeNet } from './fakenet.js';
   window.FAKE_NET = createFakeNet({ latency: 10 });
-  for (const id of ['alice', 'bob']) {
+  const n = +(new URLSearchParams(location.search).get('n') || 2);
+  for (const id of ['alice', 'bob', 'carol'].slice(0, n)) {
     const f = document.createElement('iframe');
     f.id = id;
     f.src = `../index.html?pid=${id}`;

@@ -1,0 +1,201 @@
+// ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
+import { ls, PID, myName, esc, toast, sfx } from './util.js';
+import { NET, ensureNet, hashKey, top } from './cloud.js';
+
+const GHOSTS = 'rooms/wgolf-ghosts';
+const DAILY = 'rooms/wgolf-daily';
+const COURSES = 'rooms/wgolf-courses';
+const topicKey = (t) => hashKey(`${t.start}|${t.goal}|${(t.hazardList || []).join(',')}`);
+
+// ---------------- ゴースト ----------------
+const better = (a, b) => !b || a.strokes < b.strokes || (a.strokes === b.strokes && a.ms < b.ms);
+
+/** カップインしたルートをゴーストとして残す（自分のベスト：端末とサーバー） */
+export async function saveGhost(topic, st) {
+  if (!st.done) return;
+  const g = { name: myName() || 'ななし', path: st.path.slice(0, 40), times: (st.times || []).slice(0, 40), strokes: st.strokes, ms: Math.round(st.ms), t: Date.now() };
+  const key = topicKey(topic);
+  const local = ls.json('wg_ghosts', {});
+  if (better(g, local[key])) { local[key] = g; const ks = Object.keys(local); if (ks.length > 150) delete local[ks[0]]; ls.setJson('wg_ghosts', local); }
+  try {
+    if (!(await ensureNet())) return;
+    await NET.tx(`${GHOSTS}/${key}/${PID}`, (cur) => (better(g, cur) ? g : undefined));
+  } catch { /* 保存できなくてもよい */ }
+}
+
+/** このお題のゴースト：ほかの人のいちばん良い記録。なければ自分のベスト */
+export async function loadGhost(topic, { timeout = 2500 } = {}) {
+  const key = topicKey(topic);
+  let best = null;
+  try {
+    const all = await Promise.race([(async () => ((await ensureNet()) ? NET.get(`${GHOSTS}/${key}`) : null))(), new Promise((ok) => setTimeout(() => ok(null), timeout))]);
+    for (const [pid, g] of Object.entries(all || {})) if (pid !== PID && g && Array.isArray(g.path) && better(g, best)) best = { ...g, pid };
+  } catch { /* なし */ }
+  if (best) return { ...best, label: `ゴースト：${best.name}` };
+  const mine = ls.json('wg_ghosts', {})[key];
+  return mine ? { ...mine, label: 'ゴースト：自己ベスト', self: true } : null;
+}
+
+/** 経過時間に合わせたゴーストの位置 */
+export function ghostAt(g, elapsed) {
+  const n = (g.times || []).filter((t) => t <= elapsed).length;
+  const done = n >= g.path.length - 1;
+  return { name: g.label, strokes: n, cur: g.path[Math.min(n, g.path.length - 1)], done, gaveUp: false, ghost: true };
+}
+
+// ---------------- 今日のホール ----------------
+/** 最初の1回だけランキングに登録する */
+export async function submitDaily(day, entry) {
+  try {
+    if (!(await ensureNet())) return false;
+    const r = await NET.tx(`${DAILY}/${day}/${PID}`, (cur) => (cur ? undefined : { name: myName() || 'ななし', ...entry, t: Date.now() }));
+    return r.committed;
+  } catch { return false; }
+}
+
+export async function dailyBoard(day) {
+  if (!(await ensureNet())) return null;
+  const v = (await NET.get(`${DAILY}/${day}`)) || {};
+  return Object.entries(v).filter(([, e]) => e && typeof e === 'object').map(([pid, e]) => ({ pid, ...e }))
+    .sort((a, b) => (!!b.done - !!a.done) || (a.strokes - b.strokes) || (a.ms - b.ms));
+}
+
+/** みんなのルートから「よく通った記事」と「よく使われた道」を数える（#18） */
+export function knowledgeMap(entries, start, goal) {
+  const node = {}; const edge = {};
+  for (const e of entries) {
+    const p = Array.isArray(e.path) ? e.path : [];
+    new Set(p).forEach((t) => { if (t !== start && t !== goal) node[t] = (node[t] || 0) + 1; });
+    for (let i = 0; i + 1 < p.length; i++) { const k = `${p[i]}→${p[i + 1]}`; edge[k] = (edge[k] || 0) + 1; }
+  }
+  const nodes = Object.entries(node).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const edges = Object.entries(edge).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  return { nodes, edges, n: entries.length };
+}
+
+export function renderKnowledgeMap(km) {
+  if (!km.n) return '<p class="muted center">まだだれも回っていません</p>';
+  const max = Math.max(1, ...km.nodes.map(([, c]) => c));
+  return `<div class="km">
+    <h3>よく通った記事</h3>
+    ${km.nodes.map(([t, c]) => `<div class="km-row"><span class="km-t">${esc(t)}</span><span class="km-bar"><i style="width:${Math.round((c / max) * 100)}%"></i></span><b>${Math.round((c / km.n) * 100)}%</b></div>`).join('') || '<p class="muted">（スタートからゴールへ直行した人ばかり）</p>'}
+    <h3>よく使われた道</h3>
+    <ul class="km-edges">${km.edges.map(([k, c]) => `<li>${esc(k)}<b>×${c}</b></li>`).join('')}</ul></div>`;
+}
+
+// ---------------- コース作り（#19） ----------------
+export async function createCourse(c) {
+  if (!(await ensureNet())) throw new Error('通信できませんでした');
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const data = { name: String(c.name || '').slice(0, 24) || `${c.start}→${c.goal}`, by: myName() || 'ななし', byPid: PID, start: c.start, goal: c.goal, hazardList: (c.hazardList || []).slice(0, 5), strict: !!c.strict, plays: 0, likes: 0, t: NET.now() };
+  await NET.set(`${COURSES}/${id}`, data);
+  const mine = ls.json('wg_mycourses', []);
+  mine.unshift(id);
+  ls.setJson('wg_mycourses', mine.slice(0, 50));
+  return id;
+}
+export async function getCourse(id) {
+  if (!/^[a-z0-9]{6,20}$/.test(String(id)) || !(await ensureNet())) return null;
+  const c = await NET.get(`${COURSES}/${id}`);
+  return c ? { id, ...c } : null;
+}
+export async function listCourses(sort = 'plays') { return top(COURSES, sort === 'new' ? 't' : sort, 40); }
+export async function playedCourse(id) { try { await NET.tx(`${COURSES}/${id}/plays`, (n) => (n || 0) + 1); } catch { /* 無視 */ } }
+export async function likeCourse(id) {
+  const liked = new Set(ls.json('wg_liked', []));
+  if (liked.has(id)) return false;
+  liked.add(id); ls.setJson('wg_liked', [...liked]);
+  try { await NET.tx(`${COURSES}/${id}/likes`, (n) => (n || 0) + 1); } catch { /* 無視 */ }
+  return true;
+}
+export const courseUrl = (id) => `${location.origin}${location.pathname}?course=${id}`;
+
+// ---------------- 図鑑とバッジ（#20） ----------------
+export const dex = () => ls.json('wg_dex', {});
+export function addDex(path) {
+  const d = dex();
+  let fresh = 0;
+  for (const t of path) { if (!d[t]) fresh++; d[t] = (d[t] || 0) + 1; }
+  const keys = Object.keys(d);
+  if (keys.length > 5000) for (const k of keys.slice(0, keys.length - 5000)) delete d[k];
+  ls.setJson('wg_dex', d);
+  return fresh;
+}
+
+export const BADGES = [
+  ['first', 'はじめてのカップイン', '1ホールをカップイン'],
+  ['ace', 'ホールインワン', '1打でカップイン'],
+  ['birdie', 'バーディー', 'パーより1打少なくカップイン'],
+  ['eagle', 'イーグル', 'パーより2打以上少なくカップイン'],
+  ['shortest', '最短ルート認定', '証明ずみの最短打数でカップイン'],
+  ['parx10', 'パーキーパー', 'パー以下で10回カップイン'],
+  ['noback', 'まっすぐ一直線', '戻るを使わずに5打以上でカップイン'],
+  ['speed', 'スピードスター', '30秒以内にカップイン'],
+  ['obfree', 'OB知らず', 'ハザードありのホールでOBせずにカップイン'],
+  ['driver', 'ナイスショット', 'ドライバーを使ってパー以下'],
+  ['noclub', '素手の達人', 'クラブを使わずにバーディー以下'],
+  ['round9', 'ハーフ完走', '9ホールのラウンドを回りきる'],
+  ['round18', '18ホール完走', '18ホールのラウンドを回りきる'],
+  ['underround', 'アンダーパー', 'ラウンドの合計をパーより少なく'],
+  ['comstrong', 'COMキラー', 'つよいCOMに勝つ'],
+  ['champion', 'チャンピオン', 'フレンド対戦で優勝'],
+  ['team', 'ナイスペア', 'チーム戦で勝つ'],
+  ['ghost', 'ゴーストバスター', 'ゴーストより少ない打数でカップイン'],
+  ['daily3', '今日のホール 常連', '今日のホールを3日まわる'],
+  ['daily7', '今日のホール 皆勤', '今日のホールを7日まわる'],
+  ['genres', 'ジャンル制覇', 'ジャンル別コース8つすべてでカップイン'],
+  ['maker', 'コース設計者', 'コースを作って公開'],
+  ['dex100', '物知り', '図鑑に100記事'],
+  ['dex500', '歩く百科事典', '図鑑に500記事'],
+];
+export const badges = () => ls.json('wg_badges', {});
+
+/** 条件を満たしたバッジを付ける。新しく取れたものを返す */
+export function award(ids) {
+  const b = badges();
+  const fresh = ids.filter((id) => id && !b[id] && BADGES.some(([k]) => k === id));
+  if (!fresh.length) return [];
+  for (const id of fresh) b[id] = Date.now();
+  ls.setJson('wg_badges', b);
+  setTimeout(() => {
+    sfx.goal();
+    toast(`バッジ獲得：${fresh.map((id) => BADGES.find(([k]) => k === id)[1]).join('・')}`, 3500);
+  }, 2600);
+  return fresh;
+}
+
+/** 1ホールが終わったときのバッジ判定 */
+export function holeBadges({ st, par, exact, hazards, clubs, mode, res, comLevel, ghostStrokes, genre }) {
+  const ids = [];
+  const recs = ls.json('wg_records', []);
+  if (st.done) {
+    ids.push('first');
+    if (st.strokes === 1) ids.push('ace');
+    if (par != null && st.strokes === par - 1) ids.push('birdie');
+    if (par != null && st.strokes <= par - 2) ids.push('eagle');
+    if (exact && par != null && st.strokes <= par) ids.push('shortest');
+    if (recs.filter((r) => r.done && r.par != null && r.strokes <= r.par).length >= 10) ids.push('parx10');
+    if (st.strokes >= 5 && !(st.log || []).includes('b')) ids.push('noback');
+    if (st.ms <= 30000) ids.push('speed');
+    if (hazards && hazards.length && !(st.log || []).includes('o')) ids.push('obfree');
+    const used = st.clubsUsed || {};
+    if (used.d && par != null && st.strokes <= par) ids.push('driver');
+    if (clubs && !used.d && !used.i && !used.p && par != null && st.strokes < par) ids.push('noclub');
+    if (ghostStrokes != null && st.strokes < ghostStrokes) ids.push('ghost');
+    if (genre) {
+      const g = new Set(ls.json('wg_genres', []));
+      g.add(genre); ls.setJson('wg_genres', [...g]);
+      if (g.size >= 8) ids.push('genres');
+    }
+  }
+  if (mode === 'com' && res === 'win' && comLevel === 'strong') ids.push('comstrong');
+  if (mode === 'daily') {
+    const n = Object.keys(ls.json('wg_daily', {})).length;
+    if (n >= 3) ids.push('daily3');
+    if (n >= 7) ids.push('daily7');
+  }
+  const dn = Object.keys(dex()).length;
+  if (dn >= 100) ids.push('dex100');
+  if (dn >= 500) ids.push('dex500');
+  return award(ids);
+}

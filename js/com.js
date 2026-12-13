@@ -18,14 +18,15 @@ const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華�
   'テレビ', 'アニメ', '漫画', '音楽', '映画', 'スポーツ', '宗教', '哲学', '数学', '物理学', '化学', '地理学', '人間', 'インターネット'];
 
 export class Com {
-  constructor({ start, goal, level = 'normal', strict = false, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
+  constructor({ start, goal, level = 'normal', strict = false, hazards = [], resume = null, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
     Object.assign(this, { start: wiki.norm(start), goal: wiki.norm(goal), strict, onMove, onFinish, rand });
+    this.hazards = new Set(hazards || []);
     this.lv = COM_LEVELS[level] || COM_LEVELS.normal;
     this.level = level;
-    this.path = [this.start];
-    this.strokes = 0;
-    this.done = false;
-    this.gaveUp = false;
+    this.path = resume && resume.path && resume.path.length ? [...resume.path] : [this.start];
+    this.strokes = resume ? resume.strokes || 0 : 0;
+    this.done = !!(resume && resume.done);
+    this.gaveUp = !!(resume && resume.gaveUp);
     this.stopped = false;
     this.hurry = false;
   }
@@ -53,6 +54,7 @@ export class Com {
 
   async run() {
     if (!this.back) await this.prepare();
+    if (this.done || this.gaveUp) { if (!this.stopped) this.onFinish(this); return; }
     const [a, b] = this.lv.wait;
     while (!this.stopped && !this.done) {
       if (this.strokes >= this.lv.maxHops) { this.gaveUp = true; break; }
@@ -78,7 +80,7 @@ export class Com {
   async choose(links) {
     const lv = this.lv;
     const visited = new Set(this.path);
-    const L = links.filter((t) => !visited.has(t));
+    const L = links.filter((t) => !visited.has(t) && !this.hazards.has(t));
     if (!L.length) return null;
     // 1. ゴールが見えている
     const hit = L.find((t) => t === this.goal || this.aliases.has(t));

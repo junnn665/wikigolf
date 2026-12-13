@@ -162,7 +162,7 @@ body[data-screen="play"] #app { padding: 0; display: flex; flex-direction: colum
 
 .controls { display: flex; gap: 6px; padding: 8px 10px max(10px, env(safe-area-inset-bottom)); background: var(--bg-d); }
 .controls .btn { flex: 1; padding: 6px 4px; font-size: 14px; min-height: 50px; }
-.controls .btn.ghost, #pl-stamp { flex: 0 0 52px; }
+.controls .btn.ghost, #pl-stamp, #pl-toc { flex: 0 0 48px; }
 
 /* 記事の中身（ウィキペディア） */
 .article a.wg-a { color: var(--link); text-decoration: none; border-bottom: 1px solid #b9cdf3; cursor: pointer; }
@@ -323,3 +323,126 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-
 .gi img { max-width: 60%; max-height: 180px; border-radius: 8px; }
 .toast { position: fixed; left: 50%; bottom: 92px; transform: translate(-50%, 20px); background: var(--bg-d); border: 1px solid var(--gold); color: var(--ink); padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: .2s; z-index: 60; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== 追加機能 ===== */
+.small { font-size: 12px; }
+.sub { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+.k.ob, b.ob { color: #ff6b5b; }
+.hcp { font-family: var(--num); letter-spacing: .2em; font-size: 12px; color: var(--gold); margin: 4px 0 0; min-height: 0; }
+.hcp:empty { display: none; }
+.btn.big.resume { border-color: var(--gold); background: linear-gradient(90deg, #2a4a2a, var(--panel)); }
+.btn.big.resume small { color: var(--gold); }
+.controls .btn small { font-size: 10px; font-weight: 400; color: var(--muted); }
+
+/* ハザード（OB） */
+.hz { font-size: 12px; padding: 5px 14px; background: #3a1712; color: #ffd2cb; border-bottom: 1px solid #5c241c; white-space: nowrap; overflow-x: auto; }
+.article a.wg-ob { color: #c0392b !important; text-decoration: line-through wavy #c0392b; background: #fde6e2; border-radius: 3px; }
+.article a.ob-hit { animation: obhit .9s; }
+@keyframes obhit { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+.article a.wg-iron { background: #fff1b8; box-shadow: 0 0 0 2px #e2c04f; border-radius: 3px; }
+
+/* クラブ */
+.clubs { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
+.club { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid #ddd6c4; background: #fff; font: inherit; color: var(--paper-ink); cursor: pointer; }
+.club b { font-family: var(--num); letter-spacing: .05em; }
+.club small { color: var(--paper-muted); font-size: 12px; }
+.club i { font-style: normal; font-size: 11px; color: #a07d18; }
+.club.used { opacity: .45; cursor: default; }
+.putt { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.putt li { background: #fff; border: 1px solid #ddd6c4; border-left: 3px solid var(--gold); border-radius: 6px; padding: 8px 10px; font-weight: 700; }
+.toc-list { list-style: none; padding: 0; margin: 0 0 10px; max-height: 60dvh; overflow-y: auto; }
+.toc-list li { padding: 9px 8px; border-bottom: 1px solid #e8e1cf; cursor: pointer; font-weight: 700; }
+.toc-list li.sub { padding-left: 24px; font-weight: 400; font-size: 14px; }
+.toc-list li:hover { background: #f1ead6; }
+
+/* ホール紹介 */
+.intro { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; background: rgba(7, 29, 20, .94); padding: 20px; animation: fadein .2s; }
+.in-card { width: 100%; max-width: 420px; text-align: center; border-top: 3px solid var(--gold); border-bottom: 3px solid var(--gold); padding: 22px 12px; animation: slidein .45s ease-out; }
+@keyframes slidein { from { transform: translateX(-30px); opacity: 0; } }
+.in-hole small { display: block; font-family: var(--num); letter-spacing: .4em; color: var(--muted); font-size: 12px; }
+.in-hole b { font-family: var(--num); font-size: 84px; line-height: 1; color: var(--gold); }
+.in-hole i { font-style: normal; font-family: var(--num); color: var(--muted); font-size: 20px; margin-left: 6px; }
+.in-par { font-family: var(--num); font-size: 26px; letter-spacing: .12em; margin: 6px 0 14px; }
+.in-par small { font-size: 12px; color: var(--muted); letter-spacing: 0; }
+.in-topic { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 20px; font-family: var(--serif); }
+.in-line { width: 2px; height: 22px; background: repeating-linear-gradient(var(--gold) 0 4px, transparent 4px 8px); }
+.in-hz { margin-top: 14px; font-size: 13px; color: #ffb3a8; }
+.in-card .ball { margin: 10px auto 18px; }
+.in-load { color: var(--muted); }
+
+/* 結果のおまけ */
+.rr-net { font-size: 12px; color: var(--gold); margin: 2px 0 0 32px; font-family: var(--num); letter-spacing: .04em; }
+.rmap { background: var(--paper); border-radius: 10px; padding: 8px; overflow-x: auto; margin-bottom: 8px; }
+.rmap svg { display: block; max-width: none; }
+.sp { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; position: relative; }
+.sp.proved { border-color: var(--gold); }
+.sp-badge { position: absolute; top: 8px; right: 10px; background: var(--gold); color: #10291c; font-weight: 900; font-size: 11px; padding: 3px 8px; border-radius: 999px; }
+.sp-route { font-size: 14px; line-height: 1.9; }
+.sp-route i { font-style: normal; color: var(--gold); margin: 0 6px; }
+.sp-route span { display: block; font-size: 11px; color: var(--muted); }
+.review { background: var(--paper); color: var(--paper-ink); border-radius: 10px; padding: 10px 14px; margin: 10px 0; border-left: 4px solid var(--gold); }
+.review .board-h { color: var(--paper-muted); }
+.review ul { margin: 4px 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+.review .muted { color: var(--paper-muted); }
+
+/* ジャンル別コース */
+.genres { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0; }
+.genres button { border: 1px solid var(--line); background: var(--bg-d); color: var(--ink); border-radius: 8px; padding: 7px 4px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; }
+.genres button small { font-family: var(--num); font-size: 9px; letter-spacing: .1em; color: var(--muted); font-weight: 400; }
+.genres button.on { background: var(--gold); color: #10291c; border-color: var(--gold); }
+.genres button.on small { color: #3b4a2a; }
+
+/* ゴースト */
+.lb.ghost { background: transparent; border: 1px dashed #6f9a83; opacity: .85; }
+.lb.ghost .nm { font-style: italic; }
+
+/* スコアカード：合計・自分の行 */
+.card-r.total { background: #0c2f20; color: var(--gold); font-weight: 700; border-bottom: 0; }
+.card-r.total .tp { font-family: var(--num); letter-spacing: .2em; }
+.card-r.meline { background: #fff6d6; }
+.card.round .card-r .d { justify-self: center; }
+
+/* バッジ・図鑑 */
+.badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.bdg { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 6px; text-align: center; opacity: .5; }
+.bdg.got { opacity: 1; border-color: var(--gold); }
+.bdg-i { color: var(--muted); }
+.bdg.got .bdg-i { color: var(--gold); }
+.bdg b { display: block; font-size: 12px; margin-top: 2px; }
+.bdg small { display: block; font-size: 10px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.dex-list { list-style: none; padding: 0; margin: 8px 0; background: var(--paper); border-radius: 10px; color: var(--paper-ink); }
+.dex-list li { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #e8e1cf; font-size: 14px; }
+.dex-list a { color: var(--link); text-decoration: none; }
+.dex-list b { font-family: var(--num); font-weight: 500; color: var(--paper-muted); }
+
+/* みんなのルート地図 */
+.km-row { display: grid; grid-template-columns: 1fr 1.2fr 42px; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+.km-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.km-bar { height: 8px; background: var(--bg-d); border-radius: 4px; overflow: hidden; }
+.km-bar i { display: block; height: 100%; background: var(--gold); }
+.km-row b { font-family: var(--num); font-weight: 500; text-align: right; color: var(--gold); }
+.km-edges { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.km-edges li { background: var(--bg-d); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.km-edges b { color: var(--gold); margin-left: 4px; font-family: var(--num); font-weight: 500; }
+
+/* みんなのコース */
+#cs-sort { margin: 6px 0 10px; }
+#cs-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.cs-item { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font: inherit; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.cs-item:hover { background: var(--panel-2); }
+.cs-name { font-weight: 900; font-size: 16px; }
+.cs-name small { font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 8px; }
+.cs-topic { font-size: 13px; }
+.cs-topic .arr { color: var(--gold); margin: 0 6px; }
+.cs-meta { font-size: 11px; color: var(--muted); }
+.modal .k.ob { color: #c0392b; }
+
+/* 観戦 */
+.sp-topic { text-align: center; font-family: var(--serif); font-size: 18px; margin: 8px 0; }
+.sp-topic .arr { color: var(--gold); margin: 0 8px; }
+#sp-board { border-radius: 10px; display: flex; flex-direction: column; gap: 3px; }
+.commentary { list-style: none; padding: 0; margin: 0; max-height: 50dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.commentary li { font-size: 14px; line-height: 1.6; padding: 6px 8px; border-left: 3px solid var(--gold); background: var(--bg-d); border-radius: 0 6px 6px 0; animation: fadein .3s; }
+.commentary li small { display: block; font-family: var(--num); color: var(--muted); font-size: 10px; letter-spacing: .1em; }
+.team-tag { font-family: var(--num); font-size: 10px; letter-spacing: .1em; color: #10291c; background: var(--gold); border-radius: 4px; padding: 1px 5px; margin-left: 5px; }
+.turn-banner { text-align: center; font-size: 13px; padding: 5px; background: #2a4a2a; color: var(--gold); font-weight: 700; }

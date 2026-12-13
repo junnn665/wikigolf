@@ -1,16 +1,36 @@
 // お題えらびの部品（ひとり／COM の設定画面と、フレンド対戦の待合室で使う）
 import * as wiki from './wiki.js';
-import { makePair, LEVELS } from './topics.js';
-import { esc, sfx, toast } from './util.js';
+import { makePair, LEVELS, GENRES } from './topics.js';
+import { esc, sfx, toast, ls } from './util.js';
 
 export const KINDS = [
-  ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['random', 'ランダム記事'], ['custom', 'じぶんで'],
+  ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['course', 'ジャンル別コース'], ['random', 'ランダム記事'], ['custom', 'じぶんで'],
 ];
 
-export function newTopic(kind = 'normal') {
-  const t = { kind, strict: false, start: '', goal: '' };
-  if (LEVELS[kind]) Object.assign(t, makePair(kind));
+const listKind = (t) => !!(LEVELS[t.kind] || t.kind === 'course');
+const pairOf = (t) => makePair(t.kind === 'course' ? (t.genre || 'food') : t.kind);
+
+// 見つからなかったお題は覚えておいて、次から出さない（#2）
+const bad = () => new Set(ls.json('wg_bad', []));
+const markBad = (w) => { const b = bad(); b.add(w); ls.setJson('wg_bad', [...b].slice(-200)); };
+function freshPair(t) {
+  const b = bad();
+  for (let i = 0; i < 30; i++) { const p = pairOf(t); if (!b.has(p.start) && !b.has(p.goal)) return p; }
+  return pairOf(t);
+}
+
+export function newTopic(kind = 'normal', base = {}) {
+  const t = { kind, genre: 'food', strict: false, hazards: false, clubs: true, start: '', goal: '', ...base, kind };
+  if (listKind(t)) Object.assign(t, freshPair(t));
   return t;
+}
+
+/** 次のホールのお題（同じ種類で別のお題） */
+export function nextTopic(t) {
+  const n = { ...t };
+  if (listKind(n)) Object.assign(n, freshPair(n));
+  else if (n.kind === 'random') { n.start = ''; n.goal = ''; }
+  return n;
 }
 
 /**
@@ -22,12 +42,13 @@ export function renderPicker(el, t, onChange = () => {}) {
   const draw = () => {
     el.innerHTML = `<h3>お題</h3>
       <div class="seg wrap kinds">${KINDS.map(([k, n]) => `<button data-k="${k}" class="${t.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      ${t.kind === 'course' ? `<div class="genres">${Object.entries(GENRES).map(([k, g]) => `<button data-g="${k}" class="${t.genre === k ? 'on' : ''}">${esc(g.name)}<small>SLOPE ${g.slope}</small></button>`).join('')}</div>` : ''}
       ${t.kind === 'custom' ? `
         <div class="custom">
-          <label class="lbl"><span class="k">TEE</span></label>
+          <label class="lbl" for="pk-s"><span class="k">TEE</span>スタート</label>
           <input class="inp" id="pk-s" list="pk-dl-s" value="${esc(t.start)}" placeholder="スタートの言葉" autocomplete="off">
           <datalist id="pk-dl-s"></datalist>
-          <label class="lbl"><span class="k pin">PIN</span></label>
+          <label class="lbl" for="pk-g"><span class="k pin">PIN</span>ゴール</label>
           <input class="inp" id="pk-g" list="pk-dl-g" value="${esc(t.goal)}" placeholder="ゴールの言葉" autocomplete="off">
           <datalist id="pk-dl-g"></datalist>
         </div>` : `
@@ -37,6 +58,9 @@ export function renderPicker(el, t, onChange = () => {}) {
           <div><span class="k pin">PIN</span><b>${esc(t.goal || '？？？')}</b></div>
         </div>
         <div class="row"><button class="btn" data-a="roll">ほかのお題</button><button class="btn" data-a="swap">TEE と PIN を入れかえ</button></div>`}
+      <h3 style="margin-top:14px">ルール</h3>
+      <label class="check"><input type="checkbox" id="pk-hz" ${t.hazards ? 'checked' : ''}> ハザードあり（通れない記事＝OB。踏むと+1打）</label>
+      <label class="check"><input type="checkbox" id="pk-cl" ${t.clubs !== false ? 'checked' : ''}> クラブを使う（ドライバー・アイアン・パター 各1回）</label>
       <label class="check"><input type="checkbox" id="pk-strict" ${t.strict ? 'checked' : ''}> きびしいルール（ナビボックスのリンクは使えない）</label>`;
     if (t.kind === 'custom') {
       for (const [id, key] of [['pk-s', 'start'], ['pk-g', 'goal']]) {
@@ -57,6 +81,8 @@ export function renderPicker(el, t, onChange = () => {}) {
       }
     }
     el.querySelector('#pk-strict').onchange = (e) => { t.strict = e.target.checked; onChange(t); };
+    el.querySelector('#pk-hz').onchange = (e) => { t.hazards = e.target.checked; onChange(t); };
+    el.querySelector('#pk-cl').onchange = (e) => { t.clubs = e.target.checked; onChange(t); };
   };
   el.onclick = async (e) => {
     const b = e.target.closest('button');
@@ -64,12 +90,16 @@ export function renderPicker(el, t, onChange = () => {}) {
     sfx.click();
     if (b.dataset.k) {
       t.kind = b.dataset.k;
-      if (LEVELS[t.kind]) Object.assign(t, makePair(t.kind));
+      if (listKind(t)) Object.assign(t, freshPair(t));
       else if (t.kind === 'random') await rollRandom(t);
       else { t.start = ''; t.goal = ''; }
       draw(); onChange(t);
+    } else if (b.dataset.g) {
+      t.genre = b.dataset.g;
+      Object.assign(t, freshPair(t));
+      draw(); onChange(t);
     } else if (b.dataset.a === 'roll') {
-      if (t.kind === 'random') { b.disabled = true; await rollRandom(t); } else Object.assign(t, makePair(t.kind));
+      if (t.kind === 'random') { b.disabled = true; await rollRandom(t); } else Object.assign(t, freshPair(t));
       draw(); onChange(t);
     } else if (b.dataset.a === 'swap') {
       [t.start, t.goal] = [t.goal, t.start];
@@ -87,18 +117,22 @@ async function rollRandom(t) {
 
 /** お題が本当にあるか確かめて、正式なタイトルにする。なければ別のお題にする（自分で決めたものはエラー） */
 export async function finalize(t) {
-  for (let i = 0; i < 6; i++) {
+  const custom = t.kind === 'custom';
+  for (let i = 0; i < 8; i++) {
     if (!t.start || !t.goal) {
-      if (t.kind === 'custom') throw new Error('スタートとゴールの言葉を入れてね');
-      if (t.kind === 'random') await rollRandom(t); else Object.assign(t, makePair(t.kind));
+      if (custom) throw new Error('スタートとゴールの言葉を入れてね');
+      if (t.kind === 'random') await rollRandom(t); else Object.assign(t, freshPair(t));
       continue;
     }
-    const [s, g] = await Promise.all([wiki.resolve(t.start), wiki.resolve(t.goal)]);
-    if (s && g && s !== g) return { start: s, goal: g, strict: !!t.strict, kind: t.kind };
-    if (t.kind === 'custom') {
+    // 自分で決めたお題以外は、曖昧さ回避ページ（同じ名前の記事が並ぶだけのページ）を使わない
+    const [s, g] = await Promise.all([wiki.resolve(t.start, { allowDisambig: custom }), wiki.resolve(t.goal, { allowDisambig: custom })]);
+    if (s && g && s !== g) return { start: s, goal: g, strict: !!t.strict, hazards: !!t.hazards, clubs: t.clubs !== false, kind: t.kind, genre: t.genre };
+    if (custom) {
       if (s && g && s === g) throw new Error('スタートとゴールが同じ記事です');
       throw new Error(`「${!s ? t.start : t.goal}」の記事が見つかりません`);
     }
+    if (!s) markBad(t.start);
+    if (!g) markBad(t.goal);
     t.start = ''; t.goal = '';
   }
   throw new Error('お題を決められませんでした。通信を確認してね');

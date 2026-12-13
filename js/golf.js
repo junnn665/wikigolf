@@ -1,33 +1,66 @@
-// ゴルフらしさ：パー（最短打数の見積もり）とスコアの呼び名
+// ゴルフらしさ：パー（最短打数）・ハザード・スコアの呼び名・ハンディキャップ
 import * as wiki from './wiki.js';
+import { ls } from './util.js';
 
 const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華人民共和国', 'イギリス', 'フランス', 'ドイツ', '日本語', 'ヨーロッパ',
   '第二次世界大戦', '20世紀', '21世紀', '江戸時代', '明治', '昭和', '世界', '動物', '植物', '科学', '歴史', '文化', '食品', '生物'];
+// ハザード（OB）にしやすい「なんでもつながる」記事
+const BIG = ['日本', 'アメリカ合衆国', '東京都', '英語', '日本語', '中華人民共和国', 'イギリス'];
 
 /**
- * パー＝スタートからゴールまでの最短打数の見積もり（1〜4）
- *  1: スタートの記事にゴールへのリンクがある
- *  2: スタートのリンク先に「ゴールへリンクしている記事」がある
- *  3: リンク先のリンク先にある（候補をいくつか調べる）
- *  4: それ以外
+ * 最短ルートを調べる（#17）。
+ *  { par, exact, route }
+ *  par 1・2 は必ず正確。3 はルートが見つかれば正確（2打では行けないことを確かめたうえで3打のルートがある）。
+ *  見つからなければ par 4（exact:false＝推定）。hazards の記事は通らない
  */
-export async function estimatePar(start, goal, { check = 16 } = {}) {
-  const [sl, bl] = await Promise.all([wiki.linksOf(start), wiki.backlinks(goal, 2500)]);
+export async function shortest(start, goal, { hazards = [], check = 16 } = {}) {
+  const hz = new Set(hazards);
+  const [sl0, bl] = await Promise.all([wiki.linksOf(start), wiki.backlinksCached(goal)]);
+  const sl = sl0.filter((t) => !hz.has(t));
   const isGoal = (t) => t === goal || bl.aliases.has(t);
-  if (sl.some(isGoal)) return 1;
-  if (sl.some((t) => bl.set.has(t))) return 2;
+  const near = (t) => bl.set.has(t) && !hz.has(t);
+  const hit1 = sl.find(isGoal);
+  if (hit1) return { par: 1, exact: true, route: [start, goal] };
+  const mid = sl.find(near);
+  if (mid) return { par: 2, exact: true, route: [start, mid, goal] };
   const set = new Set(sl);
   const cands = [...HUBS.filter((h) => set.has(h)), ...sl.filter((t) => !HUBS.includes(t)).sort(() => Math.random() - 0.5)].slice(0, check);
   for (let i = 0; i < cands.length; i += 4) {
-    const res = await Promise.all(cands.slice(i, i + 4).map((c) => wiki.linksOf(c).catch(() => [])));
-    if (res.some((ls) => ls.some((t) => isGoal(t) || bl.set.has(t)))) return 3;
+    const chunk = cands.slice(i, i + 4);
+    const res = await Promise.all(chunk.map((c) => wiki.linksOf(c).catch(() => [])));
+    for (let k = 0; k < chunk.length; k++) {
+      const g = res[k].find(isGoal);
+      if (g) return { par: 2, exact: true, route: [start, chunk[k], goal] }; // 転送経由でつながっていた
+      const b = res[k].find(near);
+      if (b) return { par: 3, exact: true, route: [start, chunk[k], b, goal] };
+    }
   }
-  return 4;
+  return { par: 4, exact: false, route: null };
 }
 
-/** 時間がかかりすぎたらあきらめる */
-export function parWithTimeout(start, goal, ms = 9000) {
-  return Promise.race([estimatePar(start, goal).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), ms))]);
+/** ハザードをえらぶ（#8）：大きな記事2つ＋ゴールの近くの記事1つ */
+export async function pickHazards(start, goal) {
+  const out = BIG.filter((t) => t !== start && t !== goal).slice(0, 2);
+  try {
+    const [sl, bl] = await Promise.all([wiki.linksOf(start), wiki.backlinksCached(goal)]);
+    const s = new Set(sl);
+    const cand = [...bl.set].filter((t) => t !== start && t !== goal && !out.includes(t) && !s.has(t));
+    if (cand.length) out.push(cand[Math.floor(Math.random() * cand.length)]);
+  } catch { /* 2つだけ */ }
+  return out;
+}
+
+/** ホールの準備：ハザードとパー。時間がかかりすぎたら par:null */
+export async function prepareHole(t, { ms = 9000 } = {}) {
+  const hazards = t.hazards ? (Array.isArray(t.hazardList) ? t.hazardList : await Promise.race([pickHazards(t.start, t.goal), new Promise((ok) => setTimeout(() => ok([]), 5000))])) : [];
+  const sp = await Promise.race([shortest(t.start, t.goal, { hazards }).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), ms))]);
+  return { hazards, par: sp ? sp.par : null, exact: !!(sp && sp.exact), route: sp ? sp.route : null };
+}
+
+/** 互換用 */
+export async function parWithTimeout(start, goal, ms = 9000) {
+  const r = await prepareHole({ start, goal }, { ms });
+  return r.par;
 }
 
 /** パーとの差の表示（E / −1 / +2） */
@@ -51,3 +84,16 @@ export function scoreName(strokes, par) {
   if (d === 3) return { en: 'TRIPLE BOGEY', ja: 'トリプルボギー', cls: 'bogey' };
   return { en: `+${d}`, ja: `${d}オーバー`, cls: 'bogey' };
 }
+
+/**
+ * ハンディキャップ（#10）：最近20ホールのうち良い8ホールの「パーとの差」の平均×0.96。
+ * ギブアップはパー+4として数える。5ホール未満なら null
+ */
+export function handicap(records = ls.json('wg_records', [])) {
+  const xs = records.filter((r) => r.par != null).slice(0, 20).map((r) => (r.done ? r.strokes - r.par : 4));
+  if (xs.length < 5) return null;
+  const best = xs.sort((a, b) => a - b).slice(0, Math.min(8, xs.length));
+  const v = (best.reduce((a, b) => a + b, 0) / best.length) * 0.96;
+  return Math.max(0, Math.round(v * 10) / 10);
+}
+export const fmtHcp = (h) => (h == null ? '–' : h.toFixed(1));
