@@ -13,7 +13,7 @@ import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep } f
 import { Play } from './play.js';
 import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
 import { LEVELS, GENRES } from './topics.js';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp } from './golf.js';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js';
 import * as wiki from './wiki.js';
 import * as social from './social.js';
 import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js';
@@ -28,7 +28,7 @@ const STAMPS = ['👍', '😂', '😱', '🔥', '🙏', 'ナイス！', 'うわ�
 const LIMITS = [[180, '3分'], [300, '5分'], [600, '10分'], [0, 'なし']];
 const MAX_PLAYERS = 8;
 const AWAY_MS = 45000;
-const MODES = [['stroke', 'ふつう'], ['hcp', 'ハンデ戦'], ['team', 'チーム戦']];
+const MODES = [['stroke', 'ふつう'], ['pts', 'タイム込み'], ['hcp', 'ハンデ戦'], ['team', 'チーム戦']];
 const HOLES = [1, 3, 9];
 
 const loadList = (k) => { const v = ls.json(k, []); return Array.isArray(v) ? v.filter((f) => f && typeof f.pid === 'string') : []; };
@@ -285,13 +285,13 @@ export class Online {
       const mode = R.mode || 'stroke';
       $('lb-mode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
       $('lb-holes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.h === (R.holes || 1)));
-      $('lb-mode-d').textContent = { stroke: '少ない打数で勝ち', hcp: 'ハンディキャップ（スコアカードで計算）を引いた「ネット」で勝負。初心者も上級者も互角に', team: '入った順に2人1組。1つのボールを交互に打つフォアサム方式' }[mode];
+      $('lb-mode-d').textContent = { stroke: '少ない打数で勝ち（同じ打数なら早い方）', pts: '打数とタイムの「査定ポイント」で勝負。遠回りでも速ければ逆転できる', hcp: 'ハンディキャップ（スコアカードで計算）を引いた「ネット」で勝負。初心者も上級者も互角に', team: '入った順に2人1組。1つのボールを交互に打つフォアサム方式' }[mode];
       $('lb-showcur').checked = R.showCur !== false;
     } else {
       this.pickerOn = false;
       const t = R.topic || {};
       const kindName = (LEVELS[t.kind] && LEVELS[t.kind].name) || (t.kind === 'random' ? 'ランダム記事' : t.kind === 'custom' ? 'ホストが決めたお題' : t.kind === 'course' ? `ジャンル別：${(GENRES[t.genre] || {}).name || ''}` : '');
-      const modeName = { hcp: 'ハンデ戦', team: 'チーム戦（フォアサム）' }[R.mode] || '';
+      const modeName = { pts: 'タイム込み（査定ポイント）', hcp: 'ハンデ戦', team: 'チーム戦（フォアサム）' }[R.mode] || '';
       guestBox.innerHTML = `<h3>お題 <small>${esc(kindName)}</small></h3>
         <div class="pair"><div><span class="k">TEE</span><b>${esc(t.start || '？？？')}</b></div><div class="arrow">↓</div><div><span class="k pin">PIN</span><b>${esc(t.goal || '？？？')}</b></div></div>
         <p class="muted center">${modeName ? `${modeName}・` : ''}${(R.holes || 1) > 1 ? `${R.holes}ホール・` : ''}制限時間 ${esc((LIMITS.find(([s]) => s === lim) || [0, 'なし'])[1])}${t.strict ? '・きびしいルール' : ''}${t.hazards ? '・OBあり' : ''}${t.clubs === false ? '・クラブなし' : ''}${R.showCur === false ? '・相手の記事はかくす' : ''}</p>
@@ -628,7 +628,7 @@ export class Online {
         return row;
       });
     }
-    const key = (r) => (m.mode === 'hcp' ? r.net : r.strokes);
+    const key = (r) => (m.mode === 'hcp' ? r.net : m.mode === 'pts' ? -((rating(r.strokes, par, r.ms) || { pts: 0 }).pts) : r.strokes);
     rows.sort((a, b) => (b.done - a.done) || (a.done ? (key(a) - key(b)) || ((a.ms || 0) - (b.ms || 0)) : 0));
     let rank = 0; let prev = null;
     rows.forEach((r, i) => {
@@ -663,7 +663,7 @@ export class Online {
     const nm = mine && mine.done ? scoreName(mine.strokes, par) : null;
     const title = !mine ? '結果発表' : res === 'win' ? '優勝！' : res === 'draw' ? '同率1位' : res === 'lose' ? `${mine.rank ? `${mine.rank}位` : 'カップインならず'}` : nm ? nm.ja : 'カップインならず';
     const en = !mine ? 'RESULT' : res === 'win' ? 'CHAMPION' : res === 'draw' ? 'TIE' : nm ? nm.en : 'NO RETURN';
-    const sub = [nm ? `${nm.ja}（${mine.strokes}打${par != null ? `・${toPar(mine.strokes, par)}` : ''}）` : '', multi ? `HOLE ${m.hole} / ${m.holes}` : '', m.mode === 'hcp' ? 'ハンデ戦' : m.mode === 'team' ? 'チーム戦（フォアサム）' : ''].filter(Boolean).join(' ・ ');
+    const sub = [nm ? `${nm.ja}（${mine.strokes}打${par != null ? `・${toPar(mine.strokes, par)}` : ''}）` : '', multi ? `HOLE ${m.hole} / ${m.holes}` : '', m.mode === 'hcp' ? 'ハンデ戦' : m.mode === 'pts' ? 'タイム込み' : m.mode === 'team' ? 'チーム戦（フォアサム）' : ''].filter(Boolean).join(' ・ ');
     let extra = '';
     if (totals) {
       const tr = rows.map((r) => ({ name: r.name, me: r.me, ...totals[r.ids[0]] })).sort((a, b) => a.sum - b.sum);

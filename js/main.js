@@ -6,7 +6,7 @@ import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
 import { dailyPair, dailyKey, GENRES } from './topics.js';
 import * as wiki from './wiki.js';
 import { Online } from './net.js';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp } from './golf.js';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js';
 import { caddieReview, routeMap } from './review.js';
 import * as social from './social.js';
 
@@ -63,7 +63,8 @@ function renderRecords() {
   const withPar = goals.filter((r) => r.par != null);
   const wins = list.filter((r) => r.res === 'win').length;
   const vs = list.filter((r) => r.res).length;
-  const best = goals.length ? Math.min(...goals.map((r) => r.strokes)) : null;
+  const pts = goals.map((r) => rating(r.strokes, r.par, r.ms)).filter(Boolean).map((x) => x.pts);
+  const best = pts.length ? Math.max(...pts) : null;
   const avg = withPar.length ? withPar.reduce((a, r) => a + (r.strokes - r.par), 0) / withPar.length : null;
   const birdies = withPar.filter((r) => r.strokes < r.par).length;
   const modeName = { solo: '練習', com: 'COM', online: 'フレンド', daily: '今日のホール', course: 'コース', team: 'チーム' };
@@ -71,7 +72,7 @@ function renderRecords() {
   $('rec-body').innerHTML = `<div class="stats">
       <div><small>HANDICAP</small><b>${fmtHcp(handicap(list))}</b><i>ハンディキャップ</i></div>
       <div><small>AVG</small><b>${fmtAvg}</b><i>平均（対パー）</i></div>
-      <div><small>BEST</small><b>${best == null ? '–' : best}</b><i>最少打数</i></div>
+      <div><small>BEST PT</small><b>${best == null ? '–' : best}</b><i>最高の査定</i></div>
       <div><small>HOLES</small><b>${list.length}</b><i>プレイ</i></div>
       <div><small>BIRDIE+</small><b>${birdies}</b><i>バーディー以上</i></div>
       <div><small>WINS</small><b>${wins}<span>/${vs}</span></b><i>対戦の勝ち</i></div>
@@ -104,6 +105,7 @@ export function showResult({ title, en = '', cls = '', sub = '', topic, par = nu
       <div class="rr-top"><span class="pos">${r.rank || '–'}</span><span class="nm">${esc(r.name)}</span>
         <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : r.timeUp ? '時間切れ' : r.away ? '一時退出' : 'ギブアップ'}</b>
         <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span></div>
+      ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms) : null; return rt ? `<div class="rr-pts"><span class="g g-${rt.grade}">${rt.grade}</span>査定 <b>${rt.pts}</b>pt<small>打数 ${rt.base} ＋ タイム ${rt.bonus}（1打 ${rt.spd.toFixed(1)}秒・${gradeName(rt.grade)}）</small></div>` : ''; })()}
       ${r.net != null ? `<div class="rr-net">ハンデ ${fmtHcp(r.hcp)} ・ ネット ${r.net > 0 ? '+' : ''}${r.net.toFixed(1)}</div>` : ''}
       <details ${r.me || rows.length <= 2 ? 'open' : ''}><summary>ショットの記録${r.ms != null && r.done ? ` ・ ${fmtTime(r.ms)}` : ''}</summary>
         <ol class="route">${(r.path || []).map((t) => `<li><a href="${esc(wiki.wikiUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ol></details>
@@ -393,7 +395,8 @@ function checkEnd(g) {
   const head = s.mode === 'com'
     ? { title: { win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res], en: { win: 'WINNER', lose: 'DEFEAT', draw: 'TIE' }[res], cls: res }
     : { title: st.done ? nm.ja : 'ギブアップ', en: st.done ? nm.en : 'NO RETURN', cls: st.done ? 'win' : 'lose' };
-  const subLine = [st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
+  const rt = st.done ? rating(st.strokes, par, st.ms) : null;
+  const subLine = [st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', rt ? `査定 ${rt.pts}pt・スピード${rt.grade}` : '', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
   showResult({ ...head, sub: subLine, topic: t, par, rows, buttons: btns, extra: resultExtras({ runs, topic: t, prep: g.prep, st }) });
   fillReview(st, t, g.prep.hazards);
   game = null;

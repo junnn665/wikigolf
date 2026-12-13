@@ -104,6 +104,24 @@ export async function prepareHole(t, { ms = 9000 } = {}) {
   return { hazards, par: sp ? sp.par : null, exact: !!(sp && sp.exact), route: sp ? sp.route : null };
 }
 
+/**
+ * 査定ポイント：打数（パーとの差）＋タイム（1打あたりの秒数）
+ *  打数：パーで100、1打少ないごとに+25、多いごとに−25（10〜175）
+ *  タイム：1打10秒以内で+50、60秒で0（その間は比例）
+ *  スピード評価 S（〜12秒/打）A（〜20）B（〜35）C（〜60）D
+ */
+export function rating(strokes, par, ms, done = true) {
+  if (!done || ms == null) return null;
+  const p = par == null ? 4 : par;
+  const base = Math.max(10, Math.min(175, 100 - 25 * (strokes - p)));
+  const spd = ms / 1000 / Math.max(1, strokes);
+  const bonus = Math.round(Math.max(0, Math.min(1, (60 - spd) / 50)) * 50);
+  const grade = spd <= 12 ? 'S' : spd <= 20 ? 'A' : spd <= 35 ? 'B' : spd <= 60 ? 'C' : 'D';
+  return { pts: base + bonus, base, bonus, spd, grade };
+}
+const GRADE_JA = { S: '電光石火', A: 'はやい', B: 'ふつう', C: 'じっくり', D: 'のんびり' };
+export const gradeName = (g) => GRADE_JA[g] || '';
+
 /** 互換用 */
 export async function parWithTimeout(start, goal, ms = 9000) {
   const r = await prepareHole({ start, goal }, { ms });
