@@ -13,6 +13,7 @@ import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep } f
 import { Play } from './play.js';
 import { renderPicker, newTopic, finalize } from './picker.js';
 import { LEVELS } from './topics.js';
+import { parWithTimeout, scoreName, toPar } from './golf.js';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyARjb_t0hEpQKM_6Wmbzl_H7z-e7rMcKjY',
@@ -301,8 +302,8 @@ export class Online {
     $('lb-players').innerHTML = ps.map(([id, p]) => {
       const tags = [];
       if (id === R.host) tags.push('ホスト');
-      if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `⛳ ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
-      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '⭐' : ''}${esc(p.name)}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
+      if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
+      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(p.name)}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
     }).join('');
     const host = this.isHost();
     const hostBox = $('lb-host');
@@ -333,7 +334,7 @@ export class Online {
       const t = R.topic || {};
       const kindName = (LEVELS[t.kind] && LEVELS[t.kind].name) || (t.kind === 'random' ? 'ランダム記事' : t.kind === 'custom' ? 'ホストが決めたお題' : '');
       guestBox.innerHTML = `<h3>お題 <small>${esc(kindName)}</small></h3>
-        <div class="pair"><div><span class="tag s">START</span><b>${esc(t.start || '？？？')}</b></div><div class="arrow">↓</div><div><span class="tag g">GOAL</span><b>${esc(t.goal || '？？？')}</b></div></div>
+        <div class="pair"><div><span class="k">TEE</span><b>${esc(t.start || '？？？')}</b></div><div class="arrow">↓</div><div><span class="k pin">PIN</span><b>${esc(t.goal || '？？？')}</b></div></div>
         <p class="muted center">制限時間 ${esc((LIMITS.find(([s]) => s === lim) || [0, 'なし'])[1])}${t.strict ? '・きびしいルール' : ''}${R.showCur === false ? '・相手の記事はかくす' : ''}</p>`;
     }
     const start = $('lb-start');
@@ -344,10 +345,10 @@ export class Online {
     } else if (host) {
       start.classList.remove('hidden');
       start.disabled = false;
-      $('lb-msg').textContent = n < 2 ? '友だちが入ってくるのを待っています…（1人でもスタートできます）' : `${n}人そろいました！「対戦スタート」を押そう`;
+      $('lb-msg').textContent = n < 2 ? '友だちが入ってくるのを待っています…（1人でもスタートできます）' : `${n}人そろいました！「ティーオフ」を押そう`;
     } else {
       start.classList.add('hidden');
-      $('lb-msg').textContent = 'ホストが対戦をスタートするのを待っています…';
+      $('lb-msg').textContent = 'ホストがティーオフするのを待っています…';
     }
     this.renderConn();
   }
@@ -382,13 +383,15 @@ export class Online {
     $('lb-msg').textContent = 'お題を確認中…';
     try {
       const t = await finalize(this.topic);
+      $('lb-msg').textContent = 'コースを下見中…（パーを計算しています）';
+      const par = await parWithTimeout(t.start, t.goal, 9000);
       const R = this.R;
       const round = (R.round || 0) + 1;
       const startAt = NET.now() + 4500;
       const lim = R.limit == null ? 300 : R.limit;
       const upd = {
         state: 'playing', round,
-        match: { round, start: t.start, goal: t.goal, strict: !!t.strict, startAt, limitAt: lim ? startAt + lim * 1000 : null },
+        match: { round, start: t.start, goal: t.goal, strict: !!t.strict, par, startAt, limitAt: lim ? startAt + lim * 1000 : null },
         topic: { kind: this.topic.kind, start: t.start, goal: t.goal, strict: !!t.strict },
       };
       for (const [id, p] of Object.entries(R.players || {})) {
@@ -422,19 +425,20 @@ export class Online {
     const pulses = {};
     let lastSeen = {};
     this.play = new Play({
-      start: m.start, goal: m.goal, strict: m.strict, limitAt: m.limitAt || null, now: () => NET.now(), t0: m.startAt,
+      start: m.start, goal: m.goal, strict: m.strict, limitAt: m.limitAt || null, now: () => NET.now(), t0: m.startAt, par: m.par == null ? null : m.par, hole: m.round,
       resume: resumed ? { path: me.path, strokes: me.strokes, done: me.done, gaveUp: me.gaveUp, timeUp: me.timeUp, ms: me.ms } : null,
       rivals: () => {
         const showCur = !this.R || this.R.showCur !== false;
         return this.fighters().filter((p) => p.id !== PID).map((p) => {
           if (lastSeen[p.id] !== p.strokes) { lastSeen[p.id] = p.strokes; pulses[p.id] = Date.now(); }
-          return { name: p.name, icon: p.online === false ? '📴' : '👤', strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
+          return { name: p.online === false ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
         });
       },
       onMove: (st) => NET.update(base, { strokes: st.strokes, cur: st.cur, path: st.path.slice(-60) }).catch(() => {}),
       onFinish: (st) => {
         NET.update(base, { strokes: st.strokes, cur: st.cur, path: st.path.slice(-60), done: st.done, gaveUp: st.gaveUp, timeUp: !!this.play.timeUp, ms: st.ms }).catch(() => {});
-        if (!this.allFinished()) this.openWait(st);
+        const r = this.playRound;
+        setTimeout(() => { if (this.play && this.playRound === r && !this.allFinished()) this.openWait(st); }, st.done ? 2300 : 0);
       },
     });
     if (this.play.done || this.play.gaveUp) {
@@ -465,7 +469,7 @@ export class Online {
 
   openWait(st) {
     if (this.waitModal) this.waitModal.close();
-    this.waitModal = openModal(`<h2>${st.done ? `⛳ カップイン！ ${st.strokes}打` : st.timeUp ? '⏱ 時間切れ' : '🏳 ギブアップ'}</h2>
+    this.waitModal = openModal(`<h2>${st.done ? `CUP IN ・ ${st.strokes}打` : st.timeUp ? '時間切れ' : 'ギブアップ'}</h2>
       <p class="center muted">みんなのプレイが終わるのを待っています…</p><ul class="wait-list" id="wait-list"></ul>
       <div class="btns"><button class="btn ghost" data-a="close">記事を見ながら待つ</button></div>`);
     this.waitModal.el.querySelector('[data-a=close]').onclick = () => { this.waitModal.close(); this.waitModal = null; };
@@ -475,7 +479,7 @@ export class Online {
   renderWait() {
     const el = document.getElementById('wait-list');
     if (!el) return;
-    el.innerHTML = this.fighters().map((p) => `<li class="${p.done ? 'done' : ''}">${esc(p.name)}${p.id === PID ? '（あなた）' : ''}<b>${p.done ? `⛳ ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `${p.strokes || 0}打 プレイ中…`}</b></li>`).join('');
+    el.innerHTML = this.fighters().map((p) => `<li class="${p.done ? 'done' : ''}">${esc(p.name)}${p.id === PID ? '（あなた）' : ''}<b>${p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `${p.strokes || 0}打 プレイ中…`}</b></li>`).join('');
   }
 
   showResults() {
@@ -489,7 +493,7 @@ export class Online {
       const mine = p.id === PID && myPlay;
       const st = mine ? myPlay.state() : null;
       return {
-        id: p.id, name: p.name, icon: p.id === PID ? '🏌️' : '👤', me: p.id === PID,
+        id: p.id, name: p.id === PID ? `${p.name}（あなた）` : p.name, me: p.id === PID,
         strokes: st ? st.strokes : p.strokes || 0, done: st ? st.done : !!p.done, gaveUp: st ? st.gaveUp : !p.done,
         timeUp: mine ? (!!myPlay.timeUp || (!st.done && !st.gaveUp)) : !!p.timeUp || (!p.done && !p.gaveUp), ms: st ? st.ms : p.ms, path: st ? st.path : p.path || [m.start],
       };
@@ -510,17 +514,20 @@ export class Online {
     }
     this.stopPlay(true);
     if (mine) {
-      this.app.addRecord({ mode: 'online', start: m.start, goal: m.goal, strokes: mine.strokes, done: mine.done, res, ms: mine.ms });
+      this.app.addRecord({ mode: 'online', start: m.start, goal: m.goal, strokes: mine.strokes, done: mine.done, res, ms: mine.ms, par: m.par == null ? null : m.par });
       if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
     }
-    const title = !mine ? '結果発表' : res === 'win' ? '🏆 優勝！' : res === 'draw' ? '🤝 同率1位！' : res === 'lose' ? `${mine.rank ? `${mine.rank}位` : '😣 ゴールならず'}` : mine.done ? `⛳ ${mine.strokes}打でカップイン！` : '🏳 ゴールならず';
-    const topic = { start: m.start, goal: m.goal };
+    const par = m.par == null ? null : m.par;
+    const title = !mine ? '結果発表' : res === 'win' ? '優勝！' : res === 'draw' ? '同率1位' : res === 'lose' ? `${mine.rank ? `${mine.rank}位` : 'カップインならず'}` : mine.done ? scoreName(mine.strokes, par).ja : 'カップインならず';
+    const en = !mine ? 'RESULT' : res === 'win' ? 'CHAMPION' : res === 'draw' ? 'TIE' : mine.done ? scoreName(mine.strokes, par).en : 'NO RETURN';
+    const sub = mine && mine.done ? `${scoreName(mine.strokes, par).ja}（${mine.strokes}打${par != null ? `・${toPar(mine.strokes, par)}` : ''}）` : '';
+    const topic = { start: m.start, goal: m.goal, par };
     this.app.showResult({
-      title, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows,
+      title, en, sub, par, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows,
       buttons: [
-        { label: '🏠 待合室にもどる', cls: 'primary', fn: () => this.backToLobby() },
-        { label: '📤 結果をシェア', fn: () => this.app.shareResult(this.app.shareText(topic, mine || { done: false, path: [] })) },
-        { label: '🚪 部屋から出る', cls: 'ghost', fn: () => this.leave() },
+        { label: '待合室にもどる', cls: 'primary', fn: () => this.backToLobby() },
+        { label: '結果をシェア', fn: () => this.app.shareResult(this.app.shareText(topic, mine || { done: false, path: [] })) },
+        { label: '部屋から出る', cls: 'ghost', fn: () => this.leave() },
       ],
     });
   }
@@ -596,7 +603,7 @@ export class Online {
   showInvite(from, inv) {
     sfx.ping();
     const busy = document.body.dataset.screen === 'play';
-    const m = openModal(`<h2>📨 ${esc(String(inv.name || 'フレンド').slice(0, 10))} から招待！</h2>
+    const m = openModal(`<h2>${esc(String(inv.name || 'フレンド').slice(0, 10))} から招待！</h2>
       <p class="center">部屋 <b class="big-code">${esc(inv.code)}</b> でウィキゴルフしよう</p>
       ${busy ? '<p class="center muted">いまのプレイをやめて参加します</p>' : ''}
       <div class="btns"><button class="btn primary" data-a="go">参加する</button><button class="btn ghost" data-a="no">あとで</button></div>`);
@@ -646,11 +653,11 @@ export class Online {
   async openFriends() {
     await ensureNet();
     this.startFriends();
-    const m = openModal(`<h2>⭐ フレンド<small>招待すると、相手の画面に「参加する」ボタンが出ます（相手もゲームを開いているとき）</small></h2>
+    const m = openModal(`<h2>フレンド<small>招待すると、相手の画面に「参加する」ボタンが出ます（相手もゲームを開いているとき）</small></h2>
       <div id="fr-body"><p class="center muted">読みこみ中…</p></div>
       <div class="fr-code"><small>あなたのフレンドコード</small><code>${esc(PID)}</code>
-        <div class="row"><button class="btn small" data-a="copy">📋 コピー</button><button class="btn small" data-a="add">➕ コードで追加</button></div></div>
-      <button class="btn line" data-a="line">💬 LINEで招待リンクを送る<small>相手がゲームを開いていなくても届く</small></button>
+        <div class="row"><button class="btn small" data-a="copy">コピー</button><button class="btn small" data-a="add">コードで追加</button></div></div>
+      <button class="btn line" data-a="line">LINEで招待リンクを送る<small>相手がゲームを開いていなくても届く</small></button>
       <div class="btns"><button class="btn ghost" data-a="close">閉じる</button></div>`);
     const draw = async () => {
       const fs = friends();
@@ -664,7 +671,7 @@ export class Online {
       const body = m.el.querySelector('#fr-body');
       if (!body) return;
       body.innerHTML = (fs.length ? `<ul class="fr-list">${[...fs].sort((a, b) => isOn(pres[b.pid]) - isOn(pres[a.pid])).map(row).join('')}</ul>` : '<p class="center muted">まだフレンドがいません。<br>対戦した相手や待合室の名前から登録できます</p>')
-        + (recent.length ? `<h3>最近の対戦相手</h3><ul class="fr-list">${recent.map((r) => `<li class="fr-item"><b>${esc(r.name)}</b><button class="btn small" data-addp="${esc(r.pid)}" data-name="${esc(r.name)}">⭐ 登録</button></li>`).join('')}</ul>` : '');
+        + (recent.length ? `<h3>最近の対戦相手</h3><ul class="fr-list">${recent.map((r) => `<li class="fr-item"><b>${esc(r.name)}</b><button class="btn small" data-addp="${esc(r.pid)}" data-name="${esc(r.name)}">登録</button></li>`).join('')}</ul>` : '');
     };
     draw();
     m.el.addEventListener('click', async (e) => {

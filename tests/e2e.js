@@ -40,6 +40,8 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await click(p, linkT('富士山'));
     await p.waitForFunction(() => document.getElementById('pl-title').textContent === '富士山');
     ok(await p.textContent('#pl-strokes') === '1', '1打');
+    await p.waitForFunction(() => document.getElementById('pl-par').textContent === 'PAR 3', null, { timeout: 5000 });
+    ok(true, 'パーが計算される（PAR 3）');
     await click(p, '#pl-back');
     await p.waitForFunction(() => document.getElementById('pl-title').textContent === '日本');
     ok(await p.textContent('#pl-strokes') === '2', 'もどるも1打');
@@ -54,7 +56,8 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await p.waitForFunction(() => document.getElementById('pl-title').textContent === '魚');
     await click(p, linkT('サメ'));
     await p.waitForSelector('#result:not(.hidden)', { timeout: 5000 });
-    ok((await p.textContent('.res-title')).includes('5打'), `結果：${await p.textContent('.res-title')}`);
+    ok((await p.textContent('.res-sub')).includes('5打'), `結果：${await p.textContent('.res-head')}`);
+    ok((await p.textContent('.res-head')).includes('ダブルボギー'), 'パー3で5打はダブルボギー');
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/3-result.png`, fullPage: true });
     ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
     await ctx.close();
@@ -73,7 +76,7 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await p.fill('#pk-g', 'パン');
     await click(p, '#setup-start');
     await p.waitForSelector('#play:not(.hidden)', { timeout: 8000 });
-    await p.waitForSelector('#pl-rivals .rv');
+    await p.waitForSelector('#pl-rivals .lb');
     ok((await p.textContent('#pl-rivals')).includes('COM'), 'COMの進み具合が出る');
     // 遠回り：日本→寿司→米→寿司→日本→アメリカ→ハンバーガー→パン
     for (const t of ['富士山', '日本', 'アメリカ合衆国', 'ハンバーガー', 'パン']) {

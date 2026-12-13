@@ -1,6 +1,7 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
 import * as wiki from './wiki.js';
 import { $, esc, toast, sfx, openModal, fmtTime } from './util.js';
+import { toPar, scoreName } from './golf.js';
 
 export class Play {
   /**
@@ -27,6 +28,8 @@ export class Play {
     this.t0 = o.t0 || (o.now || Date.now)();
     if ((this.done || this.gaveUp) && rs.ms != null) this.endAt = this.t0 + rs.ms;
     this.page = null;
+    this.par = o.par == null ? null : o.par;
+    $('pl-hole').textContent = o.hole || 1;
     this.bind();
     this.renderTop();
     this.load(this.cur);
@@ -77,12 +80,20 @@ export class Play {
     this.dead = true;
   }
 
+  setPar(n) {
+    this.par = n;
+    this.renderTop();
+  }
+
   renderTop() {
     $('pl-start').textContent = this.start;
     $('pl-goal').textContent = this.goal;
     $('pl-strokes').textContent = this.strokes;
+    $('pl-par').textContent = this.par == null ? 'PAR –' : `PAR ${this.par}`;
     $('pl-back').disabled = this.path.length < 2 || this.done || this.gaveUp;
-    $('pl-crumbs').innerHTML = this.path.map((t, i) => `<span class="${i === this.path.length - 1 ? 'now' : ''}">${esc(t)}</span>`).join('<i>›</i>');
+    const arc = '<svg class="arc" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true"><path d="M2 8 Q13 -3 24 8"/></svg>';
+    $('pl-crumbs').innerHTML = this.path.map((t, i) => `<span class="${i === this.path.length - 1 ? 'now' : ''}">${esc(t)}</span>`).join(arc)
+      + (this.done ? '' : `${arc.replace('class="arc"', 'class="arc next"')}<span class="pin">？</span>`);
     const cr = $('pl-crumbs');
     cr.scrollLeft = cr.scrollWidth;
     this.renderRivals();
@@ -93,23 +104,33 @@ export class Play {
     const el = $('pl-time');
     if (this.o.limitAt) {
       const left = this.o.limitAt - this.now();
-      el.textContent = `⏱ のこり ${fmtTime(left)}`;
+      el.textContent = `のこり ${fmtTime(left)}`;
       el.classList.toggle('warn', left < 30000);
       if (left <= 0 && !this.done && !this.gaveUp) this.finish(false, true);
     } else {
-      el.textContent = `⏱ ${fmtTime(this.elapsed)}`;
+      el.textContent = fmtTime(this.elapsed);
     }
     this.renderRivals();
   }
 
   renderRivals() {
-    const list = this.o.rivals ? this.o.rivals() : [];
-    const el = $('pl-rivals');
-    el.classList.toggle('hidden', !list.length);
-    el.innerHTML = list.map((r) => `<div class="rv ${r.done ? 'done' : ''} ${r.gaveUp ? 'out' : ''} ${r.pulse ? 'pulse' : ''}">
-      <span class="rv-n">${esc(r.icon || '👤')} ${esc(r.name)}</span>
-      <b>${r.strokes}打</b>
-      <span class="rv-c">${r.done ? '⛳ ゴール！' : r.gaveUp ? 'ギブアップ' : r.cur ? esc(r.cur) : '…'}</span></div>`).join('');
+    const others = this.o.rivals ? this.o.rivals() : [];
+    const box = $('pl-board');
+    box.classList.toggle('hidden', !others.length);
+    if (!others.length) return;
+    const me = { name: 'あなた', strokes: this.strokes, cur: this.cur, done: this.done, gaveUp: this.gaveUp, me: true };
+    const rows = [me, ...others].sort((a, b) => (b.done - a.done) || (a.gaveUp - b.gaveUp) || (a.strokes - b.strokes));
+    const key = (r) => `${r.done}|${r.gaveUp}|${r.strokes}`;
+    $('pl-rivals').innerHTML = rows.map((r, i) => {
+      const same = rows.filter((x) => key(x) === key(r)).length > 1;
+      const pos = rows.findIndex((x) => key(x) === key(r)) + 1;
+      const d = r.done ? toPar(r.strokes, this.par) : '';
+      return `<div class="lb ${r.me ? 'me' : ''} ${r.done ? 'done' : ''} ${r.gaveUp ? 'out' : ''} ${r.pulse ? 'pulse' : ''}">
+        <span class="pos">${r.gaveUp ? '–' : `${same ? 'T' : ''}${pos}`}</span>
+        <span class="nm">${r.me ? '<b>あなた</b>' : esc(r.name)}<small>${r.done ? 'CUP IN' : r.gaveUp ? 'ギブアップ' : r.cur ? esc(r.cur) : ''}</small></span>
+        <span class="st">${r.strokes}打</span>
+        <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span></div>`;
+    }).join('');
   }
 
   /** 打数をふやさずに表示だけ（開始時・再読みこみ時） */
@@ -158,7 +179,7 @@ export class Play {
 
   shoot(title, a) {
     if (this.busy || this.done || this.gaveUp) return;
-    if (a) { a.classList.add('hit'); }
+    if (a) { a.classList.add('hit'); flyBall(a); }
     this.go(title, { count: true, from: title });
   }
 
@@ -173,7 +194,7 @@ export class Play {
     if (!this.page) return;
     const art = $('article');
     const all = [...art.querySelectorAll('a.wg-a')];
-    const m = openModal(`<h2>🔍 リンクをさがす<small>見つけたリンクの場所へ移動します（打数はふえません）</small></h2>
+    const m = openModal(`<h2>キャディ<small>記事の中のリンクを言葉でさがします。見つけたリンクの場所へ移動します（打数はふえません）</small></h2>
       <input id="fd-q" class="inp" placeholder="ことばを入れてね" autocomplete="off">
       <ul class="fd-list" id="fd-list"></ul>
       <div class="btns"><button class="btn ghost" data-a="close">閉じる</button></div>`);
@@ -210,7 +231,7 @@ export class Play {
   }
 
   async showGoal() {
-    const m = openModal(`<h2>🎯 ゴール：${esc(this.goal)}</h2><div id="gi-body" class="gi"><p class="muted">読みこみ中…</p></div>
+    const m = openModal(`<h2><span class="k pin">PIN</span>${esc(this.goal)}</h2><div id="gi-body" class="gi"><p class="muted">読みこみ中…</p></div>
       <div class="btns"><button class="btn primary" data-a="close">とじる</button></div>`);
     m.el.querySelector('[data-a=close]').onclick = () => m.close();
     const s = await wiki.summary(this.goal);
@@ -220,14 +241,14 @@ export class Play {
   }
 
   showRoute() {
-    const m = openModal(`<h2>🧭 ここまでのルート</h2><ol class="route">${this.path.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+    const m = openModal(`<h2>ショットの記録</h2><ol class="route">${this.path.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
       <div class="btns"><button class="btn primary" data-a="close">とじる</button></div>`);
     m.el.querySelector('[data-a=close]').onclick = () => m.close();
   }
 
   confirmGiveUp() {
     if (this.done || this.gaveUp) return;
-    const m = openModal(`<h2>🏳 ギブアップする？</h2><p class="center">このお題はここで終わりになります</p>
+    const m = openModal(`<h2>ギブアップする？</h2><p class="center">このお題はここで終わりになります</p>
       <div class="btns"><button class="btn danger" data-a="yes">ギブアップ</button><button class="btn ghost" data-a="no">つづける</button></div>`);
     m.el.querySelector('[data-a=no]').onclick = () => m.close();
     m.el.querySelector('[data-a=yes]').onclick = () => { m.close(); this.finish(false); };
@@ -236,8 +257,45 @@ export class Play {
   finish(ok, timeUp = false) {
     if (this.done || this.gaveUp) return;
     this.endAt = this.now();
-    if (ok) { this.done = true; sfx.goal(); } else { this.gaveUp = true; this.timeUp = timeUp; if (timeUp) toast('時間切れ！'); }
+    if (ok) { this.done = true; sfx.goal(); cupIn(this.strokes, this.par); } else { this.gaveUp = true; this.timeUp = timeUp; if (timeUp) toast('時間切れ！'); }
     this.renderTop();
     if (this.o.onFinish) this.o.onFinish(this.state());
   }
+}
+
+/** ボールがリンクからカップの方へ飛んでいく */
+function flyBall(a) {
+  try {
+    const r = a.getBoundingClientRect();
+    const t = $('pl-strokes').getBoundingClientRect();
+    const b = document.createElement('div');
+    b.className = 'fly-ball';
+    document.body.appendChild(b);
+    const x0 = r.left + r.width / 2; const y0 = r.top + r.height / 2;
+    const x1 = t.left + t.width / 2; const y1 = t.top + t.height / 2;
+    const mx = (x0 + x1) / 2; const my = Math.min(y0, y1) - 120;
+    const kf = [];
+    for (let i = 0; i <= 12; i++) {
+      const u = i / 12;
+      const x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * mx + u * u * x1;
+      const y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * my + u * u * y1;
+      kf.push({ transform: `translate(${x - 7}px, ${y - 7}px) scale(${1 + Math.sin(u * Math.PI) * 0.8})` });
+    }
+    b.animate(kf, { duration: 520, easing: 'ease-out' }).onfinish = () => {
+      b.remove();
+      const s = $('pl-strokes');
+      s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump');
+    };
+  } catch { /* 演出なし */ }
+}
+
+/** カップインのカットイン */
+export function cupIn(strokes, par) {
+  const n = scoreName(strokes, par);
+  const el = document.createElement('div');
+  el.className = `cupin ${n.cls}`;
+  el.innerHTML = `<div class="ci-band"><div class="ci-en">${esc(n.en)}</div><div class="ci-ja">${esc(n.ja)}${par != null ? `<span>${strokes}打 ・ PAR ${par}</span>` : ''}</div></div>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 1700);
+  setTimeout(() => el.remove(), 2200);
 }

@@ -6,6 +6,7 @@ import { renderPicker, newTopic, finalize } from './picker.js';
 import { dailyPair, dailyKey } from './topics.js';
 import * as wiki from './wiki.js';
 import { Online } from './net.js';
+import { parWithTimeout, toPar, scoreName } from './golf.js';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby'];
 export function show(id) {
@@ -18,7 +19,7 @@ export async function countdown(n = 3) {
   const el = $('countdown');
   el.classList.remove('hidden');
   for (let i = n; i > 0; i--) { el.textContent = i; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); sfx.ping(); await sleep(800); }
-  el.textContent = 'ショット！'; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  el.textContent = 'TEE OFF'; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   await sleep(500);
   el.classList.add('hidden');
 }
@@ -34,39 +35,52 @@ export function addRecord(r) {
 function renderRecords() {
   const list = records();
   const goals = list.filter((r) => r.done);
+  const withPar = goals.filter((r) => r.par != null);
   const wins = list.filter((r) => r.res === 'win').length;
   const vs = list.filter((r) => r.res).length;
   const best = goals.length ? Math.min(...goals.map((r) => r.strokes)) : null;
-  const avg = goals.length ? (goals.reduce((a, r) => a + r.strokes, 0) / goals.length).toFixed(1) : '-';
-  const modeName = { solo: '練習', com: 'COM', online: 'フレンド', daily: '今日のお題' };
+  const avg = withPar.length ? withPar.reduce((a, r) => a + (r.strokes - r.par), 0) / withPar.length : null;
+  const birdies = withPar.filter((r) => r.strokes < r.par).length;
+  const modeName = { solo: '練習', com: 'COM', online: 'フレンド', daily: '今日のホール' };
+  const fmtAvg = avg == null ? '–' : avg === 0 ? 'E' : `${avg > 0 ? '+' : '−'}${Math.abs(avg).toFixed(1)}`;
   $('rec-body').innerHTML = `<div class="stats">
-      <div><small>プレイ</small><b>${list.length}</b></div>
-      <div><small>カップイン</small><b>${goals.length}</b></div>
-      <div><small>平均打数</small><b>${avg}</b></div>
-      <div><small>最少打数</small><b>${best == null ? '-' : best}</b></div>
-      <div><small>対戦の勝ち</small><b>${wins}<span>/${vs}</span></b></div>
+      <div><small>ROUNDS</small><b>${list.length}</b><i>プレイ</i></div>
+      <div><small>CUP IN</small><b>${goals.length}</b><i>カップイン</i></div>
+      <div><small>AVG</small><b>${fmtAvg}</b><i>平均（対パー）</i></div>
+      <div><small>BEST</small><b>${best == null ? '–' : best}</b><i>最少打数</i></div>
+      <div><small>BIRDIE+</small><b>${birdies}</b><i>バーディー以上</i></div>
+      <div><small>WINS</small><b>${wins}<span>/${vs}</span></b><i>対戦の勝ち</i></div>
     </div>
-    <div class="panel"><h3>さいきんのプレイ</h3>${list.length ? `<ul class="hist">${list.slice(0, 40).map((r) => `<li class="${r.done ? '' : 'out'}">
-      <span class="md">${esc(modeName[r.mode] || '')}${r.res ? ` <i class="r ${r.res}">${{ win: '勝ち', lose: '負け', draw: '引き分け' }[r.res] || esc(r.res)}</i>` : ''}</span>
-      <span class="tp">${esc(r.start)} → ${esc(r.goal)}</span>
-      <b>${r.done ? `${r.strokes}打` : 'ギブアップ'}</b></li>`).join('')}</ul>` : '<p class="muted center">まだ記録がありません</p>'}</div>`;
+    <div class="card"><div class="card-h"><span>#</span><span>ホール</span><span>PAR</span><span>打</span><span>スコア</span></div>
+    ${list.length ? list.slice(0, 40).map((r, i) => {
+      const d = r.done && r.par != null ? toPar(r.strokes, r.par) : '';
+      const nm = r.done ? scoreName(r.strokes, r.par) : null;
+      return `<div class="card-r ${r.done ? '' : 'out'}"><span class="no">${list.length - i}</span>
+        <span class="tp">${esc(r.start)} → ${esc(r.goal)}<small>${esc(modeName[r.mode] || '')}${r.res ? `・${{ win: '勝ち', lose: '負け', draw: '引き分け' }[r.res] || ''}` : ''}</small></span>
+        <span>${r.par == null ? '–' : r.par}</span><span class="s">${r.done ? r.strokes : '–'}</span>
+        <span class="d ${nm ? nm.cls : ''}">${r.done ? (d || '○') : 'GU'}</span></div>`;
+    }).join('') : '<p class="muted center">まだ記録がありません</p>'}</div>`;
 }
 
 // ---------- 結果画面 ----------
 /**
  * rows: [{ name, icon, strokes, done, gaveUp, ms, path, me, rank }]
  */
-export function showResult({ title, cls = '', sub = '', topic, rows, buttons }) {
+export function showResult({ title, en = '', cls = '', sub = '', topic, par = null, rows, buttons }) {
   show('result');
   $('res-head').className = `res-head ${cls}`;
-  $('res-head').innerHTML = `<div class="res-title">${title}</div>${sub ? `<div class="res-sub">${sub}</div>` : ''}
-    <div class="res-topic"><span class="tag s">START</span>${esc(topic.start)} <span class="arrow">→</span> <span class="tag g">GOAL</span>${esc(topic.goal)}</div>`;
-  $('res-body').innerHTML = rows.map((r) => `<div class="res-row ${r.me ? 'me' : ''} ${r.done ? '' : 'out'}">
-      <div class="rr-top">${r.rank ? `<span class="rank r${r.rank}">${r.rank}</span>` : ''}<span class="nm">${esc(r.icon || '')} ${esc(r.name)}</span>
-        <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : r.timeUp ? '時間切れ' : 'ギブアップ'}</b>${r.ms != null && r.done ? `<span class="tm">${fmtTime(r.ms)}</span>` : ''}</div>
-      <details ${r.me || rows.length <= 2 ? 'open' : ''}><summary>ルートを見る（${(r.path || []).length - 1}打）</summary>
+  $('res-head').innerHTML = `${en ? `<div class="res-en">${esc(en)}</div>` : ''}<div class="res-title">${title}</div>${sub ? `<div class="res-sub">${sub}</div>` : ''}
+    <div class="res-topic"><span class="k">TEE</span>${esc(topic.start)}<span class="arr">→</span><span class="k pin">PIN</span>${esc(topic.goal)}<span class="par">PAR ${par == null ? '–' : par}</span></div>`;
+  $('res-body').innerHTML = `<div class="board-h">FINAL LEADERBOARD</div>` + rows.map((r) => {
+    const d = r.done ? toPar(r.strokes, par) : '';
+    return `<div class="res-row ${r.me ? 'me' : ''} ${r.done ? '' : 'out'}">
+      <div class="rr-top"><span class="pos">${r.rank || '–'}</span><span class="nm">${esc(r.name)}</span>
+        <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : r.timeUp ? '時間切れ' : 'ギブアップ'}</b>
+        <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span></div>
+      <details ${r.me || rows.length <= 2 ? 'open' : ''}><summary>ショットの記録${r.ms != null && r.done ? ` ・ ${fmtTime(r.ms)}` : ''}</summary>
         <ol class="route">${(r.path || []).map((t) => `<li><a href="${esc(wiki.wikiUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ol></details>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   const box = $('res-btns');
   box.innerHTML = '';
   for (const b of buttons) {
@@ -79,7 +93,9 @@ export function showResult({ title, cls = '', sub = '', topic, rows, buttons }) 
 }
 
 export function shareText(topic, st) {
-  return `⛳ ウィキゴルフ\n${topic.start} → ${topic.goal}\n${st.done ? `${st.strokes}打でカップイン！` : 'ギブアップ…'}\n${st.path.join(' › ')}\n${location.origin}${location.pathname}`;
+  const pr = topic.par != null ? ` (PAR ${topic.par})` : '';
+  const nm = st.done ? scoreName(st.strokes, topic.par) : null;
+  return `⛳ ウィキゴルフ\n${topic.start} → ${topic.goal}${pr}\n${st.done ? `${st.strokes}打 ${nm.ja}${topic.par != null ? `（${toPar(st.strokes, topic.par)}）` : ''}` : 'ギブアップ…'}\n${st.path.join(' › ')}\n${location.origin}${location.pathname}`;
 }
 export async function shareResult(text) {
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch { return; }
@@ -94,7 +110,7 @@ let game = null; // { play, com }
 
 function openSetup(m) {
   mode = m;
-  $('setup-title').textContent = m === 'com' ? '🤖 COMと対戦' : '🏌️ ひとりで練習';
+  $('setup-title').textContent = m === 'com' ? 'COM と対戦' : 'ひとりで練習';
   $('setup-com').classList.toggle('hidden', m !== 'com');
   $('com-seg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === comLevel));
   renderPicker($('setup-topic'), topic);
@@ -120,7 +136,7 @@ $('setup-start').addEventListener('click', async (e) => {
     const t = await finalize(topic);
     await startLocal(mode, t);
   } catch (err) {
-    toast(err.message && /[ぁ-ん]/.test(err.message) ? err.message : '通信できませんでした。電波を確認してね');
+    console.error(err); toast(err.message && /[ぁ-ん]/.test(err.message) ? err.message : '通信できませんでした。電波を確認してね');
   } finally {
     btn.disabled = false;
     btn.textContent = old;
@@ -138,15 +154,16 @@ function endGame() {
 async function startLocal(m, t) {
   endGame();
   const lv = COM_LEVELS[comLevel];
-  const g = { mode: m, topic: t, com: null, play: null, comPulse: 0 };
+  const g = { mode: m, topic: t, com: null, play: null, comPulse: 0, par: t.par == null ? null : t.par };
   game = g;
+  if (g.par == null) parWithTimeout(t.start, t.goal, 15000).then((p) => { if (p == null || game !== g) return; g.par = p; t.par = p; if (g.play) g.play.setPar(p); });
   if (m === 'com') {
     g.com = new Com({
       start: t.start, goal: t.goal, level: comLevel, strict: t.strict,
       onMove: (c) => {
         g.comPulse = Date.now();
         if (g.play) g.play.renderRivals();
-        if (c.done && !g.play.done && !g.play.gaveUp) toast(`${lv.icon} COMが${c.strokes}打でカップイン！`, 3000);
+        if (c.done && !g.play.done && !g.play.gaveUp) toast(`COMが${c.strokes}打でカップイン`, 3000);
       },
       onFinish: () => checkEnd(g),
     });
@@ -157,14 +174,14 @@ async function startLocal(m, t) {
   show('play');
   $('pl-stamp').classList.add('hidden');
   g.play = new Play({
-    start: t.start, goal: t.goal, strict: t.strict,
-    rivals: () => (g.com ? [{ name: `COM（${lv.name}）`, icon: lv.icon, strokes: g.com.strokes, cur: g.com.cur, done: g.com.done, gaveUp: g.com.gaveUp, pulse: Date.now() - g.comPulse < 900 }] : []),
+    start: t.start, goal: t.goal, strict: t.strict, par: g.par, hole: (records().length % 18) + 1,
+    rivals: () => (g.com ? [{ name: `COM（${lv.name}）`, strokes: g.com.strokes, cur: g.com.cur, done: g.com.done, gaveUp: g.com.gaveUp, pulse: Date.now() - g.comPulse < 900 }] : []),
     onFinish: (st) => {
       if (g.com && !g.com.done && !g.com.gaveUp) {
         g.com.rush();
-        g.wait = openModal(`<h2>${st.done ? `⛳ カップイン！ ${st.strokes}打` : '🏳 ギブアップ'}</h2><p class="center">COMの結果を待っています…<br><small class="muted">（早送り中）</small></p>`);
+        setTimeout(() => { if (game === g && !g.ended) g.wait = openModal(`<h2>${st.done ? `CUP IN ・ ${st.strokes}打` : 'ギブアップ'}</h2><p class="center">COMのプレイを待っています…<br><small class="muted">（早送り中）</small></p>`); }, st.done ? 2300 : 0);
       }
-      checkEnd(g);
+      setTimeout(() => checkEnd(g), st.done ? 2300 : 0);
     },
   });
   if (g.com) g.com.run();
@@ -175,18 +192,22 @@ function checkEnd(g) {
   const p = g.play;
   if (!p.done && !p.gaveUp) return;
   if (g.com && !g.com.done && !g.com.gaveUp) return;
+  if (g.ended) return;
+  g.ended = true;
   const st = p.state();
   const t = g.topic;
+  const par = g.par;
+  t.par = par;
   if (g.wait) { g.wait.close(); g.wait = null; }
-  const again = { label: '🔁 同じお題でもう一回', cls: '', fn: () => startLocal(g.mode, t) };
-  const next = { label: '⛳ 次のお題', cls: 'primary', fn: () => { topic = newTopic(topic.kind === 'custom' ? 'normal' : topic.kind); openSetup(g.mode); } };
-  const share = { label: '📤 結果をシェア', cls: '', fn: () => shareResult(shareText(t, st)) };
-  const home = { label: '🏠 ホーム', cls: 'ghost', fn: () => { endGame(); show('home'); } };
-  const meRow = { name: 'あなた', icon: '🏌️', strokes: st.strokes, done: st.done, gaveUp: st.gaveUp, timeUp: p.timeUp, ms: st.ms, path: st.path, me: true };
+  const again = { label: '同じホールをもう一回', cls: '', fn: () => startLocal(g.mode, t) };
+  const next = { label: '次のホールへ', cls: 'primary', fn: () => { topic = newTopic(topic.kind === 'custom' ? 'normal' : topic.kind); openSetup(g.mode); } };
+  const share = { label: '結果をシェア', cls: '', fn: () => shareResult(shareText(t, st)) };
+  const home = { label: 'クラブハウスへ（ホーム）', cls: 'ghost', fn: () => { endGame(); show('home'); } };
+  const meRow = { name: 'あなた', strokes: st.strokes, done: st.done, gaveUp: st.gaveUp, timeUp: p.timeUp, ms: st.ms, path: st.path, me: true };
   if (g.mode === 'com') {
     const c = g.com;
     const lv = COM_LEVELS[c.level];
-    const comRow = { name: `COM（${lv.name}）`, icon: lv.icon, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path };
+    const comRow = { name: `COM（${lv.name}）`, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path };
     let res;
     if (st.done && (!c.done || st.strokes < c.strokes)) res = 'win';
     else if (c.done && (!st.done || c.strokes < st.strokes)) res = 'lose';
@@ -194,15 +215,17 @@ function checkEnd(g) {
     meRow.rank = res === 'lose' ? 2 : 1;
     comRow.rank = res === 'win' ? 2 : 1;
     if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
-    addRecord({ mode: 'com', start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, res, ms: st.ms });
+    addRecord({ mode: 'com', start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, res, ms: st.ms, par });
+    const nm = st.done ? scoreName(st.strokes, par) : null;
     showResult({
-      title: { win: '🏆 あなたの勝ち！', lose: '😣 COMの勝ち…', draw: '🤝 引き分け' }[res], cls: res, topic: t,
-      sub: res === 'draw' && !st.done ? 'どちらもたどり着けませんでした' : '',
+      title: { win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res], en: { win: 'WINNER', lose: 'DEFEAT', draw: 'TIE' }[res], cls: res, topic: t, par,
+      sub: !st.done ? (res === 'draw' ? 'どちらもたどり着けませんでした' : 'カップインならず') : `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）`,
       rows: res === 'lose' ? [comRow, meRow] : [meRow, comRow],
       buttons: [next, again, share, home],
     });
   } else {
-    addRecord({ mode: g.mode, start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, ms: st.ms });
+    meRow.rank = st.done ? 1 : null;
+    addRecord({ mode: g.mode, start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, ms: st.ms, par });
     let sub = '';
     if (g.mode === 'daily' && st.done) {
       const k = dailyKey();
@@ -212,7 +235,8 @@ function checkEnd(g) {
       renderDailySub();
     }
     showResult({
-      title: st.done ? `⛳ ${st.strokes}打でカップイン！` : '🏳 ギブアップ', cls: st.done ? 'win' : 'lose', sub, topic: t,
+      title: st.done ? scoreName(st.strokes, par).ja : 'ギブアップ', en: st.done ? scoreName(st.strokes, par).en : 'NO RETURN', cls: st.done ? 'win' : 'lose', topic: t, par,
+      sub: [st.done ? `${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}` : '', sub].filter(Boolean).join(' ・ '),
       rows: [meRow],
       buttons: g.mode === 'daily' ? [share, again, home] : [next, again, share, home],
     });
@@ -248,8 +272,10 @@ document.addEventListener('click', (e) => {
   else show(to);
 });
 
-$('sound-btn').addEventListener('click', () => { const on = toggleSound(); $('sound-btn').textContent = on ? '🔊' : '🔇'; sfx.click(); });
-$('sound-btn').textContent = isSoundOn() ? '🔊' : '🔇';
+const SPK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/>';
+const drawSound = () => { $('sound-btn').innerHTML = `${SPK}${isSoundOn() ? '<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`; };
+$('sound-btn').addEventListener('click', () => { toggleSound(); drawSound(); sfx.click(); });
+drawSound();
 
 // プレイ中に戻る操作で抜けないように確認
 window.addEventListener('beforeunload', (e) => {

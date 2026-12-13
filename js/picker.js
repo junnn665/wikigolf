@@ -4,7 +4,7 @@ import { makePair, LEVELS } from './topics.js';
 import { esc, sfx, toast } from './util.js';
 
 export const KINDS = [
-  ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['random', '🎲 ランダム記事'], ['custom', '✏️ じぶんで'],
+  ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['random', 'ランダム記事'], ['custom', 'じぶんで'],
 ];
 
 export function newTopic(kind = 'normal') {
@@ -24,19 +24,19 @@ export function renderPicker(el, t, onChange = () => {}) {
       <div class="seg wrap kinds">${KINDS.map(([k, n]) => `<button data-k="${k}" class="${t.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       ${t.kind === 'custom' ? `
         <div class="custom">
-          <label class="lbl"><span class="tag s">START</span></label>
+          <label class="lbl"><span class="k">TEE</span></label>
           <input class="inp" id="pk-s" list="pk-dl-s" value="${esc(t.start)}" placeholder="スタートの言葉" autocomplete="off">
           <datalist id="pk-dl-s"></datalist>
-          <label class="lbl"><span class="tag g">GOAL</span></label>
+          <label class="lbl"><span class="k pin">PIN</span></label>
           <input class="inp" id="pk-g" list="pk-dl-g" value="${esc(t.goal)}" placeholder="ゴールの言葉" autocomplete="off">
           <datalist id="pk-dl-g"></datalist>
         </div>` : `
         <div class="pair">
-          <div><span class="tag s">START</span><b>${esc(t.start || '？？？')}</b></div>
+          <div><span class="k">TEE</span><b>${esc(t.start || '？？？')}</b></div>
           <div class="arrow">↓</div>
-          <div><span class="tag g">GOAL</span><b>${esc(t.goal || '？？？')}</b></div>
+          <div><span class="k pin">PIN</span><b>${esc(t.goal || '？？？')}</b></div>
         </div>
-        <div class="row"><button class="btn" data-a="roll">🔄 ほかのお題</button><button class="btn" data-a="swap">⇅ 入れかえ</button></div>`}
+        <div class="row"><button class="btn" data-a="roll">ほかのお題</button><button class="btn" data-a="swap">TEE と PIN を入れかえ</button></div>`}
       <label class="check"><input type="checkbox" id="pk-strict" ${t.strict ? 'checked' : ''}> きびしいルール（ナビボックスのリンクは使えない）</label>`;
     if (t.kind === 'custom') {
       for (const [id, key] of [['pk-s', 'start'], ['pk-g', 'goal']]) {
