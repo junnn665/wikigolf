@@ -1,0 +1,8 @@
+{
+  "name": "wikigolf",
+  "private": true,
+  "description": "ウィキゴルフ：ウィキペディアのリンクをたどってゴールを目指すゲーム",
+  "scripts": {
+    "test": "node tests/e2e.js"
+  }
+}

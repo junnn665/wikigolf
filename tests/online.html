@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>オンライン対戦テスト（通信なし）</title>
+<style>body{margin:0;display:flex;gap:4px;background:#333}iframe{width:390px;height:800px;border:0;background:#fff}</style>
+<script type="module">
+  import { createFakeNet } from './fakenet.js';
+  window.FAKE_NET = createFakeNet({ latency: 10 });
+  for (const id of ['alice', 'bob']) {
+    const f = document.createElement('iframe');
+    f.id = id;
+    f.src = `../index.html?pid=${id}`;
+    document.body.appendChild(f);
+  }
+</script>

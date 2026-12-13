@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ウィキゴルフ</title>
+  <meta name="description" content="ウィキペディアの青いリンクだけをたどって、スタートの言葉からゴールの言葉へ。何打でたどり着けるかを競うゲーム。">
+  <meta name="theme-color" content="#2f7d4f">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
+  <link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+  <div id="app">
+
+    <!-- ホーム -->
+    <section class="screen" id="home">
+      <div class="hero">
+        <div class="flag">⛳</div>
+        <h1>ウィキゴルフ<small>Wiki Golf</small></h1>
+        <p class="lead">ウィキペディアの<b class="blue">青いリンク</b>だけをたどって<br>ゴールの言葉まで。<b>少ない打数</b>が勝ち！</p>
+      </div>
+      <div class="menu">
+        <button class="btn big primary" data-go="setup-com">🤖 COMと対戦</button>
+        <button class="btn big friend" data-go="online">👥 フレンド対戦</button>
+        <button class="btn big" data-go="setup-solo">🏌️ ひとりで練習</button>
+        <button class="btn big daily" data-go="daily">📅 今日のお題<small id="daily-sub"></small></button>
+        <div class="row">
+          <button class="btn" data-go="records">📊 きろく</button>
+          <button class="btn" data-go="howto">❓ あそびかた</button>
+          <button class="btn icon" id="sound-btn" aria-label="音">🔊</button>
+        </div>
+      </div>
+      <p class="credit">記事はウィキペディア日本語版（CC BY-SA 4.0）から読みこんでいます<br>© 中濱Games</p>
+    </section>
+
+    <!-- お題えらび（ひとり／COM） -->
+    <section class="screen hidden" id="setup">
+      <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2 id="setup-title">COMと対戦</h2></header>
+      <div class="panel" id="setup-com">
+        <h3>COMのつよさ</h3>
+        <div class="seg" id="com-seg">
+          <button data-v="weak">🐣 よわい</button><button data-v="normal" class="on">🤖 ふつう</button><button data-v="strong">👾 つよい</button>
+        </div>
+      </div>
+      <div class="panel" id="setup-topic"></div>
+      <button class="btn big primary" id="setup-start">⛳ スタート</button>
+    </section>
+
+    <!-- プレイ -->
+    <section class="screen hidden" id="play">
+      <header class="hud">
+        <div class="hud-topic">
+          <span class="tag s">START</span><b id="pl-start"></b>
+          <span class="arrow">→</span>
+          <button class="goal-btn" data-play="goalinfo"><span class="tag g">GOAL</span><b id="pl-goal"></b><i>ⓘ</i></button>
+        </div>
+        <div class="hud-score">
+          <div class="strokes"><b id="pl-strokes">0</b><small>打</small></div>
+          <div class="time" id="pl-time"></div>
+        </div>
+      </header>
+      <div class="rivals hidden" id="pl-rivals"></div>
+      <div class="crumbs" id="pl-crumbs" data-play="route"></div>
+      <div class="art-wrap">
+        <h2 class="art-title"><span id="pl-title"></span><small id="pl-from"></small></h2>
+        <div class="article" id="article"></div>
+        <div class="loading hidden" id="pl-loading"><div class="ball"></div></div>
+        <div class="stamp-pop" id="stamp-pop"></div>
+      </div>
+      <footer class="controls">
+        <button class="btn" id="pl-back" data-play="back">↩ もどる<small>+1打</small></button>
+        <button class="btn" data-play="find">🔍 さがす</button>
+        <button class="btn hidden" id="pl-stamp">😀</button>
+        <button class="btn ghost" data-play="giveup">🏳</button>
+      </footer>
+    </section>
+
+    <!-- 結果 -->
+    <section class="screen hidden" id="result">
+      <div class="res-head" id="res-head"></div>
+      <div class="res-body" id="res-body"></div>
+      <div class="btns col" id="res-btns"></div>
+    </section>
+
+    <!-- きろく -->
+    <section class="screen hidden" id="records">
+      <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>📊 きろく</h2></header>
+      <div id="rec-body"></div>
+    </section>
+
+    <!-- あそびかた -->
+    <section class="screen hidden" id="howto">
+      <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>❓ あそびかた</h2></header>
+      <div class="panel prose">
+        <ol>
+          <li><b>スタート</b>の言葉のウィキペディアの記事から始まります</li>
+          <li>記事の中の<b class="blue">青いリンク</b>をタップすると、その記事へ飛びます。<b>1回タップ＝1打</b></li>
+          <li><b>ゴール</b>の言葉の記事にたどり着いたらカップイン⛳</li>
+          <li>少ない打数のほうが勝ち。同じ打数なら早くゴールした方が勝ち</li>
+        </ol>
+        <h3>ルール</h3>
+        <ul>
+          <li>灰色の文字（記事がないリンク・外部サイト・画像・カテゴリなど）は飛べません</li>
+          <li>「↩ もどる」で1つ前の記事に戻れます。これも<b>1打</b>です</li>
+          <li>「🔍 さがす」で、記事の中のリンクを言葉でさがせます（打数はふえません）</li>
+          <li>ゴールの言葉をタップすると、どんなものか説明が見られます</li>
+          <li><b>きびしいルール</b>：記事の下にある「ナビゲーション用の箱」のリンクが使えません</li>
+        </ul>
+        <h3>フレンド対戦</h3>
+        <ul>
+          <li>「部屋を作る」と4ケタの部屋番号・招待リンク・QRコードが出ます</li>
+          <li>みんな同じお題で同時にスタート。相手が今何打でどの記事にいるかが見えます</li>
+          <li>全員がゴールかギブアップするか、時間切れで結果発表</li>
+          <li>対戦した相手はフレンドに登録できて、次からは招待を送れます</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===== フレンド対戦 ===== -->
+    <section class="screen hidden" id="online">
+      <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>👥 フレンド対戦</h2></header>
+      <div class="panel">
+        <label class="lbl">あなたのなまえ</label>
+        <input id="mp-name" class="inp" maxlength="10" placeholder="10文字まで" autocomplete="nickname">
+      </div>
+      <div class="menu">
+        <button class="btn big primary" id="mp-create">🏠 部屋を作る</button>
+        <div class="panel join">
+          <label class="lbl">部屋番号で入る</label>
+          <div class="row"><input id="mp-code" class="inp code" inputmode="numeric" maxlength="4" placeholder="1234"><button class="btn primary" id="mp-join">入る</button></div>
+        </div>
+        <button class="btn big" id="mp-friends">⭐ フレンド</button>
+      </div>
+      <p class="msg" id="mp-msg"></p>
+    </section>
+
+    <section class="screen hidden" id="lobby">
+      <header class="bar"><button class="btn icon" id="lb-leave" aria-label="退出">‹</button><h2>待合室</h2><span class="conn" id="lb-conn"></span></header>
+      <div class="panel room">
+        <div class="room-code"><small>部屋番号</small><div class="tiles" id="lb-tiles"></div></div>
+        <div class="qr" id="lb-qr"></div>
+      </div>
+      <div class="row wrap">
+        <button class="btn" id="lb-share">🔗 招待リンク</button>
+        <button class="btn line" id="lb-line">💬 LINEで送る</button>
+        <button class="btn" id="lb-invite">⭐ フレンドを招待</button>
+      </div>
+      <div class="panel">
+        <h3>参加者</h3>
+        <ul class="players" id="lb-players"></ul>
+      </div>
+      <div class="panel" id="lb-host"></div>
+      <div class="panel" id="lb-guest"></div>
+      <p class="msg info" id="lb-msg"></p>
+      <button class="btn big primary hidden" id="lb-start">⛳ 対戦スタート</button>
+    </section>
+
+  </div>
+
+  <div class="countdown hidden" id="countdown"></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="lib/qrcode.min.js"></script>
+  <script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>

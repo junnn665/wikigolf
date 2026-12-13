@@ -1,0 +1,109 @@
+// COM（コンピューター）のプレイヤー
+// ゴールへリンクしている記事（バックリンク）を先に調べておき、
+//  1. ゴールへのリンクがあれば打つ
+//  2. 「ゴールにリンクしている記事」へのリンクがあればそこへ
+//  3. なければ、ゴールの記事に出てくる言葉や、なんでもつながる大きな記事（日本・アメリカ合衆国…）へ
+// つよいほど、先読み（候補の記事のリンクを調べる）をして、まちがいが少なくなる
+import * as wiki from './wiki.js';
+import { sleep, pick } from './util.js';
+
+export const COM_LEVELS = {
+  weak: { name: 'よわい', icon: '🐣', see: 0.6, useBack: 0.35, look: 0, wait: [6000, 10000], maxHops: 14 },
+  normal: { name: 'ふつう', icon: '🤖', see: 0.95, useBack: 0.8, look: 2, wait: [4500, 7500], maxHops: 14 },
+  strong: { name: 'つよい', icon: '👾', see: 1, useBack: 1, look: 8, wait: [3500, 5500], maxHops: 14 },
+};
+
+const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華人民共和国', 'イギリス', 'フランス', 'ドイツ', '日本語', 'ヨーロッパ',
+  '第二次世界大戦', '20世紀', '21世紀', '江戸時代', '明治', '昭和', '平成', '世界', '動物', '植物', '科学', '歴史', '文化', '食品', '生物',
+  'テレビ', 'アニメ', '漫画', '音楽', '映画', 'スポーツ', '宗教', '哲学', '数学', '物理学', '化学', '地理学', '人間', 'インターネット'];
+
+export class Com {
+  constructor({ start, goal, level = 'normal', strict = false, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
+    Object.assign(this, { start: wiki.norm(start), goal: wiki.norm(goal), strict, onMove, onFinish, rand });
+    this.lv = COM_LEVELS[level] || COM_LEVELS.normal;
+    this.level = level;
+    this.path = [this.start];
+    this.strokes = 0;
+    this.done = false;
+    this.gaveUp = false;
+    this.stopped = false;
+    this.hurry = false;
+  }
+
+  get cur() { return this.path[this.path.length - 1]; }
+
+  stop() { this.stopped = true; }
+  /** 相手が終わったら早送り */
+  rush() { this.hurry = true; if (this.wake) this.wake(); }
+
+  async wait(ms) {
+    if (this.hurry) ms = Math.min(ms, 350);
+    await Promise.race([sleep(ms), new Promise((ok) => { this.wake = ok; })]);
+    this.wake = null;
+  }
+
+  async prepare() {
+    try {
+      const b = await wiki.backlinks(this.goal, this.level === 'weak' ? 500 : 1500);
+      this.back = b.set;
+      this.aliases = b.aliases;
+    } catch { this.back = new Set(); this.aliases = new Set([this.goal]); }
+    try { this.goalLinks = new Set((await wiki.getPage(this.goal, { strict: this.strict })).links); } catch { this.goalLinks = new Set(); }
+  }
+
+  async run() {
+    if (!this.back) await this.prepare();
+    const [a, b] = this.lv.wait;
+    while (!this.stopped && !this.done) {
+      if (this.strokes >= this.lv.maxHops) { this.gaveUp = true; break; }
+      let page;
+      try { page = await wiki.getPage(this.cur, { strict: this.strict }); } catch { await this.wait(1500); continue; }
+      const next = await this.choose(page.links);
+      await this.wait(a + this.rand() * (b - a));
+      if (this.stopped) return;
+      if (!next) { this.gaveUp = true; break; }
+      let landed = next;
+      try { landed = (await wiki.getPage(next, { strict: this.strict })).title; } catch { /* そのまま */ }
+      this.strokes++;
+      this.path.push(landed);
+      if (landed === this.goal || this.aliases.has(next)) {
+        this.path[this.path.length - 1] = this.goal;
+        this.done = true;
+      }
+      this.onMove(this);
+    }
+    if (!this.stopped) this.onFinish(this);
+  }
+
+  async choose(links) {
+    const lv = this.lv;
+    const visited = new Set(this.path);
+    const L = links.filter((t) => !visited.has(t));
+    if (!L.length) return null;
+    // 1. ゴールが見えている
+    const hit = L.find((t) => t === this.goal || this.aliases.has(t));
+    if (hit && this.rand() < lv.see) return hit;
+    // 2. ゴールにリンクしている記事
+    const near = L.filter((t) => this.back.has(t));
+    if (near.length && this.rand() < lv.useBack) {
+      const both = near.filter((t) => this.goalLinks.has(t));
+      return pick(both.length ? both : near, this.rand);
+    }
+    // 3. 先読み
+    const related = L.filter((t) => this.goalLinks.has(t));
+    const hubs = HUBS.filter((h) => L.includes(h) && !visited.has(h));
+    if (lv.look > 0) {
+      const cands = [...new Set([...related, ...hubs])].slice(0, lv.look);
+      for (const c of cands) {
+        if (this.stopped) return null;
+        try {
+          const ls = await wiki.linksOf(c);
+          if (ls.some((t) => t === this.goal || this.aliases.has(t) || this.back.has(t))) return c;
+        } catch { /* 次の候補 */ }
+      }
+    }
+    if (related.length && this.rand() < 0.7) return pick(related, this.rand);
+    if (hubs.length && this.rand() < 0.8) return hubs[0];
+    return pick(L, this.rand);
+  }
+}
