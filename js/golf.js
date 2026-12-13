@@ -38,6 +38,53 @@ export async function shortest(start, goal, { hazards = [], check = 16 } = {}) {
   return { par: 4, exact: false, route: null };
 }
 
+/**
+ * 結果画面用の、時間をかけた最短ルートさがし（最速の例）。
+ * 前から（スタートのリンクのリンク）と後ろから（ゴールへリンクしている記事へリンクしている記事）を広げて、出会ったところをつなぐ。
+ *  { par, exact, route } … 見つからなければ null
+ */
+export async function deepShortest(start, goal, { hazards = [], budget = 25000, fwd = 80, back = 24 } = {}) {
+  const t0 = Date.now();
+  const left = () => budget - (Date.now() - t0);
+  const quick = await shortest(start, goal, { hazards, check: 24 }).catch(() => null);
+  if (quick && quick.route) return quick;
+  const hz = new Set(hazards);
+  const ok = (t) => !hz.has(t) && t !== start;
+  const [sl0, bl] = await Promise.all([wiki.linksOf(start), wiki.backlinksCached(goal)]);
+  const isGoal = (t) => t === goal || bl.aliases.has(t);
+  const B1 = new Set([...bl.set].filter(ok));
+  const F1 = sl0.filter(ok);
+  // 前から2段目：F2[記事] = 経由したF1の記事
+  const F2 = new Map();
+  const cands = [...HUBS.filter((h) => F1.includes(h)), ...F1.filter((t) => !HUBS.includes(t))].slice(0, fwd);
+  for (let i = 0; i < cands.length && left() > 0; i += 6) {
+    const chunk = cands.slice(i, i + 6);
+    const res = await Promise.all(chunk.map((c) => wiki.linksOf(c).catch(() => [])));
+    for (let k = 0; k < chunk.length; k++) {
+      for (const t of res[k]) {
+        if (!ok(t)) continue;
+        if (isGoal(t)) return { par: 2, exact: true, route: [start, chunk[k], goal] };
+        if (B1.has(t)) return { par: 3, exact: true, route: [start, chunk[k], t, goal] };
+        if (!F2.has(t)) F2.set(t, chunk[k]);
+      }
+    }
+  }
+  // 後ろから2段目：ゴールの手前の記事へリンクしている記事が、前から2段目にあれば4打
+  const bc = [...B1].filter((t) => !t.includes('一覧')).slice(0, back);
+  for (let i = 0; i < bc.length && left() > 0; i += 4) {
+    const chunk = bc.slice(i, i + 4);
+    const res = await Promise.all(chunk.map((c) => wiki.backlinksCached(c, 500).catch(() => ({ set: new Set() }))));
+    for (let k = 0; k < chunk.length; k++) {
+      for (const t of res[k].set) {
+        if (!ok(t)) continue;
+        if (F1.includes(t)) return { par: 3, exact: true, route: [start, t, chunk[k], goal] };
+        if (F2.has(t)) return { par: 4, exact: false, route: [start, F2.get(t), t, chunk[k], goal] };
+      }
+    }
+  }
+  return null;
+}
+
 /** ハザードをえらぶ（#8）：大きな記事2つ＋ゴールの近くの記事1つ */
 export async function pickHazards(start, goal) {
   const out = BIG.filter((t) => t !== start && t !== goal).slice(0, 2);

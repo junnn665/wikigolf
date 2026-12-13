@@ -6,7 +6,7 @@ import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
 import { dailyPair, dailyKey, GENRES } from './topics.js';
 import * as wiki from './wiki.js';
 import { Online } from './net.js';
-import { prepareHole, toPar, scoreName, handicap, fmtHcp } from './golf.js';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp } from './golf.js';
 import { caddieReview, routeMap } from './review.js';
 import * as social from './social.js';
 
@@ -124,14 +124,52 @@ function setButtons(buttons) {
   }
 }
 
-/** 結果画面の下に出す：ルートの路線図・最短ルート・キャディの振り返り */
+/** 結果画面の下に出す：ルートの路線図・最短ルート（最速の例）・みんなの記録・キャディの振り返り */
 export function resultExtras({ runs, topic, prep, st }) {
-  const proved = prep && prep.exact && st && st.done && prep.par != null && st.strokes <= prep.par;
+  const token = (resultExtras.n = (resultExtras.n || 0) + 1);
+  setTimeout(() => fillBest({ topic, prep: prep || {}, st, token }), 0);
   return `${runs.length ? `<div class="board-h" style="margin-top:16px">ROUTE MAP</div>${routeMap(runs, { goal: topic.goal })}` : ''}
-    ${prep && prep.route ? `<div class="sp ${proved ? 'proved' : ''}"><div class="board-h">SHORTEST ROUTE</div>
-      ${proved ? '<div class="sp-badge">最短ルート認定</div>' : ''}
-      <div class="sp-route">${prep.route.map(esc).join('<i>→</i>')}<span>${prep.par}打${prep.exact ? '（証明ずみの最短）' : ''}</span></div></div>` : ''}
+    <div class="sp" id="sp-box">${spHtml(prep && prep.route ? prep : null, st, !(prep && prep.route))}</div>
+    <div class="sp best hidden" id="best-box"></div>
     ${st ? '<div class="review" id="review"><div class="board-h">CADDIE REVIEW</div><p class="muted">キャディがルートをふり返っています…</p></div>' : ''}`;
+}
+
+const wl = (t) => `<a href="${esc(wiki.wikiUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a>`;
+function spHtml(sp, st, searching) {
+  if (!sp) {
+    return `<div class="board-h">SHORTEST ROUTE ・ 最速の例</div><p class="muted">${searching ? '<span class="dots">最短ルートをさがしています</span>' : '最短ルートは見つかりませんでした（5打以上かかるお題かも）'}</p>`;
+  }
+  if (st && st.done && st.strokes < sp.par) sp = { par: st.strokes, exact: false, route: st.path, mine: true };
+  const proved = sp.exact && st && st.done && st.strokes <= sp.par;
+  const tie = st && st.done && !sp.exact && st.strokes <= sp.par;
+  return `<div class="board-h">SHORTEST ROUTE ・ 最速の例</div>
+    ${proved ? '<div class="sp-badge">最短ルート認定</div>' : sp.mine ? '<div class="sp-badge">あなたのルートが最短</div>' : tie ? '<div class="sp-badge">最短タイ</div>' : ''}
+    <div class="sp-route">${sp.route.map(wl).join('<i>→</i>')}<span>${sp.par}打で行けます${sp.exact ? '（これより少ない打数では行けないことを確認ずみ）' : '（見つかった中でいちばん短いルート）'}${st && st.done ? ` ・ あなたは${st.strokes}打${st.strokes <= sp.par ? '！' : `（あと${st.strokes - sp.par}打ちぢめられる）`}` : ''}</span></div>`;
+}
+
+async function fillBest({ topic, prep, st, token }) {
+  // 最短ルート：ホールの準備で見つからなかったら、時間をかけてさがす
+  if (!prep.route) {
+    const sp = await deepShortest(topic.start, topic.goal, { hazards: prep.hazards || topic.hazardList || [] }).catch(() => null);
+    if (resultExtras.n !== token) return;
+    const el = document.getElementById('sp-box');
+    if (el) el.innerHTML = spHtml(sp, st, false);
+  }
+  // みんなの記録：いちばん少ない打数・いちばん速いタイム
+  const rec = await social.bestRecords(topic).catch(() => null);
+  if (resultExtras.n !== token) return;
+  const list = rec ? [rec.fewest, rec.fastest] : [];
+  if (st && st.done) list.push({ name: 'あなた（今回）', path: st.path, strokes: st.strokes, ms: st.ms, me: true, now: true });
+  if (!list.length) return;
+  const fewest = list.reduce((a, b) => (b.strokes < a.strokes || (b.strokes === a.strokes && b.ms < a.ms) ? b : a));
+  const fastest = list.reduce((a, b) => (b.ms < a.ms || (b.ms === a.ms && b.strokes < a.strokes) ? b : a));
+  const row = (label, g) => `<div class="best-row"><div class="best-h"><span class="k pin">${label}</span><b>${esc(g.now ? 'あなた（今回）' : g.me ? 'あなた' : g.name)}</b><span>${g.strokes}打 ・ ${fmtTime(g.ms)}</span></div>
+    <div class="sp-route">${g.path.map(wl).join('<i>→</i>')}</div></div>`;
+  const el = document.getElementById('best-box');
+  if (!el) return;
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="board-h">BEST RECORDS ・ このお題のみんなの記録${rec ? `（${rec.n}人）` : ''}</div>
+    ${row('最少打数', fewest)}${fastest !== fewest && fastest.ms < fewest.ms ? row('最速タイム', fastest) : '<p class="muted small">最少打数の人がタイムもいちばん速い記録です</p>'}`;
 }
 
 export function fillReview(st, topic, hazards) {

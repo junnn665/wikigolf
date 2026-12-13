@@ -36,6 +36,22 @@ export async function loadGhost(topic, { timeout = 2500 } = {}) {
   return mine ? { ...mine, label: 'ゴースト：自己ベスト', self: true } : null;
 }
 
+/** このお題のみんなの記録：いちばん少ない打数と、いちばん速いタイム（自分もふくむ） */
+export async function bestRecords(topic, { timeout = 3000 } = {}) {
+  const key = topicKey(topic);
+  const list = [];
+  try {
+    const all = await Promise.race([(async () => ((await ensureNet()) ? NET.get(`${GHOSTS}/${key}`) : null))(), new Promise((ok) => setTimeout(() => ok(null), timeout))]);
+    for (const [pid, g] of Object.entries(all || {})) if (g && Array.isArray(g.path)) list.push({ ...g, me: pid === PID });
+  } catch { /* なし */ }
+  const mine = ls.json('wg_ghosts', {})[key];
+  if (mine && !list.some((g) => g.me)) list.push({ ...mine, me: true });
+  if (!list.length) return null;
+  const fewest = list.reduce((a, b) => (better(b, a) ? b : a));
+  const fastest = list.reduce((a, b) => (b.ms < a.ms || (b.ms === a.ms && b.strokes < a.strokes) ? b : a));
+  return { fewest, fastest, n: list.length };
+}
+
 /** 経過時間に合わせたゴーストの位置 */
 export function ghostAt(g, elapsed) {
   const n = (g.times || []).filter((t) => t <= elapsed).length;

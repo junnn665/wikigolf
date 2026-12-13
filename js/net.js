@@ -671,7 +671,7 @@ export class Online {
         ${tr.map((t, i) => `<div class="card-r ${t.me ? 'meline' : ''}"><span class="no">${i + 1}</span><span class="tp">${esc(t.name)}</span><span>${t.n}</span><span class="s">${t.sum}</span><span>${t.sum - t.parSum === 0 ? 'E' : t.sum - t.parSum > 0 ? `+${t.sum - t.parSum}` : `−${t.parSum - t.sum}`}</span></div>`).join('')}</div>
         <p class="muted small">ギブアップ・時間切れのホールは「パー+4」で数えます</p>`;
     }
-    extra += this.app.resultExtras({ runs: rows.slice(0, 6).map((r) => ({ name: r.name.replace(/（.*?）/g, ''), path: r.path, me: r.me })), topic, prep: { par, exact: !!m.exact, route: m.route || null }, st: myState });
+    extra += this.app.resultExtras({ runs: rows.slice(0, 6).map((r) => ({ name: r.name.replace(/（.*?）/g, ''), path: r.path, me: r.me })), topic, prep: { par, exact: !!m.exact, route: m.route || null, hazards: m.hazards || [] }, st: myState });
     const lastHole = !multi || m.hole >= m.holes;
     this.app.showResult({
       title, en, sub, par, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows, extra,

@@ -220,6 +220,8 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok((await A.textContent('.res-sub')).includes('4打'), `OB込みで4打：${await A.textContent('.res-sub')}`);
     ok(await A.locator('.rmap svg').count() === 1, 'ルートの路線図が出る');
     ok((await A.textContent('.sp')).includes('寿司'), `最短ルートが出る：${await A.textContent('.sp-route')}`);
+    await A.waitForSelector('#best-box:not(.hidden) .best-row', { timeout: 6000 });
+    ok((await A.textContent('#best-box')).includes('最少打数'), `みんなの記録（最少打数・最速）：${(await A.textContent('#best-box .best-h')).trim()}`);
     await A.waitForFunction(() => !document.getElementById('review').textContent.includes('ふり返っています'), null, { timeout: 6000 });
     ok(true, `キャディの振り返り：${(await A.textContent('#review')).slice(11, 80)}`);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/8-course-result.png` });
