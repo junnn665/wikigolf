@@ -1,17 +1,17 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=9';
-import { Play, shotSquares } from './play.js?v=9';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=9';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=9';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=9';
-import * as wiki from './wiki.js?v=9';
-import { Online } from './net.js?v=9';
-import { onConn, isConnected } from './cloud.js?v=9';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=9';
-import { caddieReview, routeMap } from './review.js?v=9';
-import * as social from './social.js?v=9';
-import { openReplay } from './replay.js?v=9';
-import * as bingo from './bingo.js?v=9';
+import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=10';
+import { Play, shotSquares } from './play.js?v=10';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=10';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=10';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=10';
+import * as wiki from './wiki.js?v=10';
+import { Online } from './net.js?v=10';
+import { onConn, isConnected } from './cloud.js?v=10';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=10';
+import { caddieReview, routeMap } from './review.js?v=10';
+import * as social from './social.js?v=10';
+import { openReplay } from './replay.js?v=10';
+import * as bingo from './bingo.js?v=10';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {

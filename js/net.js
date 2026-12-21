@@ -10,15 +10,17 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=9';
-import { Play } from './play.js?v=9';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=9';
-import { LEVELS, GENRES } from './topics.js?v=9';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=9';
-import * as wiki from './wiki.js?v=9';
-import * as social from './social.js?v=9';
-import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=9';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=9';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=10';
+import { Play } from './play.js?v=10';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=10';
+import { LEVELS, GENRES } from './topics.js?v=10';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=10';
+import * as wiki from './wiki.js?v=10';
+import * as social from './social.js?v=10';
+import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=10';
+import * as bingo from './bingo.js?v=10';
+import { dailyKey } from './topics.js?v=10';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=10';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -321,10 +323,17 @@ export class Online {
     if (host) {
       if (!this.pickerOn) {
         this.pickerOn = true;
-        hostBox.innerHTML = `<div id="lb-picker"></div>
+        hostBox.innerHTML = `<h3>あそびかた</h3><div class="seg" id="lb-kind"><button data-k="golf">⛳ ゴルフ</button><button data-k="bingo">🎱 ビンゴ</button></div>
+          <div id="lb-bgopts" class="hide-bingo">
+            <p class="muted small">5×5のマスの記事を通って、先に決めた列数をそろえた人の勝ち（同じなら少ない打数→速い人）。時間切れなら、そろった列とマスが多い人の勝ち</p>
+            <h3>カード</h3><div class="seg" id="lb-bgcard"><button data-c="daily">今日のビンゴ</button><button data-c="random">ランダム</button></div>
+            <h3>そろえる列</h3><div class="seg" id="lb-bglines">${[1, 2, 3].map((n) => `<button data-n="${n}">${n}列</button>`).join('')}</div>
+          </div>
+          <div id="lb-golfopts" class="hide-bingo"><div id="lb-picker"></div>
           <h3>対戦のしかた</h3><div class="seg" id="lb-mode">${MODES.map(([k, n]) => `<button data-m="${k}">${n}</button>`).join('')}</div>
           <p class="muted small" id="lb-mode-d"></p>
           <h3>ホール数</h3><div class="seg" id="lb-holes">${HOLES.map((h) => `<button data-h="${h}">${h}ホール</button>`).join('')}</div>
+          </div>
           <h3>制限時間</h3><div class="seg" id="lb-limit">${LIMITS.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</div>
           <h3>COMも入れる <small>ホストの画面でCOMが打ちます</small></h3>
           <div class="seg" id="lb-comlv">${COM_ORDER.map((k) => `<button data-v="${k}">${COM_LEVELS[k].name}</button>`).join('')}</div>
@@ -333,6 +342,9 @@ export class Online {
           <label class="check"><input type="checkbox" id="lb-showcur"> 相手がいま見ている記事を表示する</label>
           <button class="btn" id="lb-mkvote" style="width:100%;margin-top:12px">お題の候補を3つ出して、みんなで投票</button>`;
         $('lb-mkvote').onclick = () => { sfx.click(); this.makeVote(); };
+        $('lb-kind').onclick = (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { kind: b.dataset.k, series: null }).catch(() => {}); };
+        $('lb-bgcard').onclick = (e) => { const b = e.target.closest('button[data-c]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { bgCard: b.dataset.c }).catch(() => {}); };
+        $('lb-bglines').onclick = (e) => { const b = e.target.closest('button[data-n]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { bgLines: +b.dataset.n }).catch(() => {}); };
         if (R.topic && R.topic.kind) Object.assign(this.topic, R.topic);
         let timer = 0;
         renderPicker($('lb-picker'), this.topic, (t) => {
@@ -348,6 +360,12 @@ export class Online {
         $('lb-showcur').onchange = (e) => NET.update(KEY(this.code), { showCur: e.target.checked }).catch(() => {});
       }
       $('lb-limit').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.s === lim));
+      const isBingo = R.kind === 'bingo';
+      $('lb-kind').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === (isBingo ? 'bingo' : 'golf')));
+      $('lb-bgopts').classList.toggle('off', !isBingo);
+      $('lb-golfopts').classList.toggle('off', isBingo);
+      $('lb-bgcard').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.c === (R.bgCard || 'random')));
+      $('lb-bglines').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.n === (R.bgLines || 1)));
       const mode = R.mode || 'stroke';
       $('lb-mode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
       $('lb-holes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.h === (R.holes || 1)));
@@ -357,16 +375,21 @@ export class Online {
       $('lb-comlv').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === clv));
       const nCom = ps.filter(([, p]) => isCom(p)).length;
       $('lb-addcom').disabled = nCom >= MAX_ROOM_COMS || ps.length >= MAX_PLAYERS;
-      $('lb-com-d').textContent = `${COM_LEVELS[clv].name}：${COM_LEVELS[clv].desc}。${nCom ? `いま${nCom}人（最大${MAX_ROOM_COMS}人）。名前をタップで外せます` : `最大${MAX_ROOM_COMS}人まで`}${mode === 'team' ? '。チーム戦ではCOMはお休みです' : ''}`;
+      $('lb-com-d').textContent = `${COM_LEVELS[clv].name}：${COM_LEVELS[clv].desc}。${nCom ? `いま${nCom}人（最大${MAX_ROOM_COMS}人）。名前をタップで外せます` : `最大${MAX_ROOM_COMS}人まで`}${mode === 'team' ? '。チーム戦ではCOMはお休みです' : ''}${isBingo ? '。ビンゴではCOMはお休みです' : ''}`;
     } else {
       this.pickerOn = false;
+      if (R.kind === 'bingo') {
+        guestBox.innerHTML = `<h3>🎱 ビンゴ対戦</h3>
+          <p class="center"><b>${R.bgLines || 1}列</b>そろえたら勝ち ・ ${R.bgCard === 'daily' ? '今日のビンゴのカード' : 'ランダムカード'}</p>
+          <p class="muted center small">制限時間 ${esc((LIMITS.find(([s]) => s === lim) || [0, 'なし'])[1])}・カードはスタートしたら見えます</p>`;
+      }
       const t = R.topic || {};
       const kindName = (LEVELS[t.kind] && LEVELS[t.kind].name) || (t.kind === 'random' ? 'ランダム記事' : t.kind === 'custom' ? 'ホストが決めたお題' : t.kind === 'course' ? `ジャンル別：${(GENRES[t.genre] || {}).name || ''}` : '');
       const modeName = { pts: 'タイム込み（査定ポイント）', hcp: 'ハンデ戦', team: 'チーム戦（フォアサム）' }[R.mode] || '';
-      guestBox.innerHTML = `<h3>お題 <small>${esc(kindName)}</small></h3>
+      if (R.kind !== 'bingo') guestBox.innerHTML = `<h3>お題 <small>${esc(kindName)}</small></h3>
         <div class="pair"><div><span class="k">TEE</span><b>${esc(t.start || '？？？')}</b></div><div class="arrow">↓</div><div><span class="k pin">PIN</span><b>${esc(t.goal || '？？？')}</b></div></div>
         <p class="muted center">${modeName ? `${modeName}・` : ''}${(R.holes || 1) > 1 ? `${R.holes}ホール・` : ''}制限時間 ${esc((LIMITS.find(([s]) => s === lim) || [0, 'なし'])[1])}${t.strict ? '・きびしいルール' : ''}${t.hazards ? '・OBあり' : ''}${t.clubs === false ? '・クラブなし' : ''}${R.showCur === false ? '・相手の記事はかくす' : ''}</p>
-        ${R.series && R.series.hole < R.series.holes ? `<p class="center"><b>HOLE ${R.series.hole} / ${R.series.holes} 終了</b>・次のホールを待っています</p>` : ''}`;
+        ${R.series && R.series.hole < R.series.holes && R.kind !== 'bingo' ? `<p class="center"><b>HOLE ${R.series.hole} / ${R.series.holes} 終了</b>・次のホールを待っています</p>` : ''}`;
     }
     this.renderLobbyStand();
     this.renderVote();
@@ -440,6 +463,7 @@ export class Online {
     try {
       const R = this.R;
       const round = (R.round || 0) + 1;
+      if (R.kind === 'bingo') { await this.startBingo(round); return; }
       const cont = this.seriesNext();
       const holes = cont ? R.series.holes : (this.topic.kind === 'custom' ? 1 : (R.holes || 1));
       const series = cont ? { ...R.series, hole: R.series.hole + 1 } : { id: round, hole: 1, holes };
@@ -510,7 +534,7 @@ export class Online {
     const src = T0 || me;
     const resumed = (src.path && src.path.length > 1) || src.done || src.gaveUp || (src.strokes || 0) > 0;
     let wait = m.startAt - NET.now();
-    if (wait > 5600 && this.app.holeIntro) {
+    if (wait > 5600 && this.app.holeIntro && m.kind !== 'bingo') {
       await this.app.holeIntro({ hole: m.hole || 1, total: m.holes || 1, start: m.start, goal: m.goal, par: m.par, exact: m.exact, hazards: m.hazards || [], crowd: m.crowd, crowdPar: m.crowdPar, ms: Math.min(2400, wait - 3400) });
       wait = m.startAt - NET.now();
     }
@@ -518,6 +542,7 @@ export class Online {
     if (wait > 3200) await sleep(wait - 3200);
     if (n > 0) await this.app.countdown(n);
     if (!this.code || this.playRound !== m.round) return;
+    if (m.kind === 'bingo') { await this.beginBingo(m, src, resumed); return; }
     this.app.show('play');
     $('pl-stamp').classList.remove('hidden');
     const base = `${KEY(this.code)}/players/${PID}`;
@@ -655,7 +680,8 @@ export class Online {
 
   openWait(st) {
     if (this.waitModal) this.waitModal.close();
-    this.waitModal = openModal(`<h2>${st.done ? `CUP IN ・ ${st.strokes}打` : st.timeUp ? '時間切れ' : 'ギブアップ'}</h2>
+    const bg = this.R && this.R.match && this.R.match.kind === 'bingo';
+    this.waitModal = openModal(`<h2>${st.done ? `${bg ? 'BINGO' : 'CUP IN'} ・ ${st.strokes}打` : st.timeUp ? '時間切れ' : 'ギブアップ'}</h2>
       <p class="center muted">みんなのプレイが終わるのを待っています…（途中経過）</p><ul class="wait-list" id="wait-list"></ul>
       <div class="btns"><button class="btn ghost" data-a="close">記事を見ながら待つ</button></div>`);
     this.waitModal.el.querySelector('[data-a=close]').onclick = () => { this.waitModal.close(); this.waitModal = null; };
@@ -667,6 +693,11 @@ export class Online {
     if (!el) return;
     const m = this.R && this.R.match;
     if (!m) return;
+    if (m.kind === 'bingo') {
+      const L = m.bingo.lines;
+      el.innerHTML = this.bingoRows(m).map((r) => `<li class="${r.done ? 'done' : ''} ${r.me ? 'me' : ''}"><span><i class="wpos">${esc(r.pos)}</i>${esc(r.name)}${r.me ? '（あなた）' : ''}</span><b>${r.done ? `BINGO ${r.strokes}打` : `${r.bl || 0}/${L}列・${r.bg || 0}マス${r.gaveUp ? '（終了）' : ' プレイ中…'}`}</b></li>`).join('');
+      return;
+    }
     el.innerHTML = this.rankLive(m, this.liveRows(m)).map((r) => `<li class="${r.done ? 'done' : ''} ${r.me ? 'me' : ''}"><span><i class="wpos">${esc(r.pos)}</i>${esc(r.name)}${r.me ? '（あなた）' : ''}</span><b>${r.done ? `CUP IN ${r.strokes}打${m.mode === 'pts' ? `・${r.pts}pt` : ''}` : r.gaveUp ? 'ギブアップ' : r.away ? '通信切れ（待っています）' : `${r.strokes}打 プレイ中…`}</b></li>`).join('');
   }
 
@@ -821,6 +852,7 @@ export class Online {
     if (!m || this.resultRound === m.round) return;
     this.resultRound = m.round;
     if (this.isHost() && R.state !== 'result') NET.update(KEY(this.code), { state: 'result' }).catch(() => {});
+    if (m.kind === 'bingo') { this.showBingoResults(m); return; }
     const myPlay = this.play;
     let myState = myPlay ? myPlay.state() : null;
     const team = this.myTeam(m);
@@ -950,6 +982,111 @@ export class Online {
       <div class="board-h" style="margin-top:12px">SCORECARD ・ ホールごとの打数</div>
       <div class="sc-wrap"><table class="sc-table"><thead><tr><th>なまえ</th>${rounds.map((r, i) => `<th>${i + 1}</th>`).join('')}<th>計</th></tr></thead>
       <tbody>${people.map((p) => `<tr class="${p.me ? 'me' : ''}"><td>${esc(p.name)}</td>${rounds.map((r) => `<td>${cell(p.id, r)}</td>`).join('')}<td><b>${ptsMode ? `${p.t.pt}pt` : p.t.sum}</b></td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  // ---------- ビンゴ対戦 ----------
+  async startBingo(round) {
+    const R = this.R;
+    const lines = R.bgLines || 1;
+    const daily = R.bgCard === 'daily' ? dailyKey() : null;
+    $('lb-msg').textContent = 'ビンゴカードを作っています…';
+    const card = window.__wgBingoCard || await bingo.makeCard(daily); // __wgBingoCard はテスト用
+    const startAt = NET.now() + 5000;
+    const lim = R.limit == null ? 300 : R.limit;
+    const active = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false && !isCom(p)).map(([id]) => id);
+    const match = {
+      round, kind: 'bingo', mode: 'bingo', start: card.start, goal: 'ビンゴ', strict: false, par: null, exact: false, hazards: [], clubs: false,
+      bingo: { cells: card.cells.map((c) => c || ''), lines, daily: daily || '' }, startAt, limitAt: lim ? startAt + lim * 1000 : null, hole: 1, holes: 1, series: round,
+    };
+    const upd = { state: 'playing', round, series: { id: round, hole: 1, holes: 1 }, vote: null, match };
+    for (const id of active) {
+      Object.assign(upd, {
+        [`players/${id}/round`]: round, [`players/${id}/strokes`]: 0, [`players/${id}/cur`]: card.start, [`players/${id}/path`]: [card.start],
+        [`players/${id}/done`]: false, [`players/${id}/gaveUp`]: false, [`players/${id}/timeUp`]: false, [`players/${id}/ms`]: null,
+        [`players/${id}/ready`]: false, [`players/${id}/times`]: null, [`players/${id}/clubs`]: null, [`players/${id}/bg`]: 0, [`players/${id}/bl`]: 0, [`players/${id}/mk`]: null,
+      });
+    }
+    await NET.set(`${KEY(this.code)}/teams`, null).catch(() => {});
+    await NET.update(KEY(this.code), upd);
+  }
+
+  bingoOpt(m) {
+    const B = m.bingo || {};
+    const cells = Array.from({ length: 25 }, (_, i) => (B.cells && B.cells[i]) || null);
+    return { cells, start: m.start, lines: B.lines || 1, daily: B.daily || null };
+  }
+
+  async beginBingo(m, src, resumed) {
+    const saved = ls.json('wg_online_st', {});
+    const local = saved.k === `${this.code}-${m.round}` ? saved.st : null;
+    const prog = (g) => ({ [`players/${PID}/bg`]: g.count(), [`players/${PID}/bl`]: g.lines(), [`players/${PID}/mk`]: g.mk() });
+    const r = m.round;
+    const g = await bingo.playBingo(this.app, {
+      ...this.bingoOpt(m),
+      net: {
+        limitAt: m.limitAt || null, now: () => NET.now(), t0: m.startAt,
+        resume: resumed ? { ...(local || {}), path: src.path, strokes: src.strokes, done: src.done, gaveUp: src.gaveUp, timeUp: src.timeUp, ms: src.ms, log: src.log || (local && local.log) } : null,
+        onSave: (st) => ls.setJson('wg_online_st', { k: `${this.code}-${m.round}`, st }),
+        rivals: () => this.fighters().filter((p) => p.id !== PID).map((p) => ({ id: p.id, name: pn(p), strokes: p.strokes || 0, done: !!p.done, gaveUp: !!p.gaveUp, ms: p.ms, bg: p.bg || 0, bl: p.bl || 0, mk: p.mk || '' })),
+        onMove: (st, gg) => NET.update(KEY(this.code), { ...this.moveUpd(m, null, st), ...prog(gg) }).catch(() => {}),
+        onFinish: (st, gg) => {
+          NET.update(KEY(this.code), { ...this.moveUpd(m, null, st, true), ...prog(gg) }).catch(() => {});
+          setTimeout(() => { if (this.play && this.playRound === r && !this.allFinished()) this.openWait(st); }, st.done ? 2300 : 0);
+        },
+      },
+    });
+    if (!g || this.playRound !== r) return;
+    this.bingoG = g;
+    this.play = g.play;
+    $('pl-stamp').classList.remove('hidden');
+    if (this.play.done || this.play.gaveUp) {
+      if (this.allFinished()) this.showResults(); else this.openWait(this.play.state());
+    }
+  }
+
+  /** ビンゴ対戦の順位（自分は手元の状態を使う） */
+  bingoRows(m) {
+    const g = this.bingoG;
+    const st = this.play && this.playRound === m.round ? this.play.state() : null;
+    return bingo.rankBingo(this.fighters().map((p) => {
+      const mine = p.id === PID;
+      const s = mine && st ? st : p;
+      return {
+        id: p.id, name: pn(p), me: mine, strokes: s.strokes || 0, done: !!s.done, gaveUp: !!s.gaveUp, ms: s.done ? s.ms : null, path: s.path || [m.start],
+        times: s.times || [], log: s.log || [], bg: mine && g ? g.count() : p.bg || 0, bl: mine && g ? g.lines() : p.bl || 0, mk: mine && g ? g.mk() : p.mk || '',
+      };
+    }));
+  }
+
+  showBingoResults(m) {
+    const rows = this.bingoRows(m);
+    const g = this.bingoG;
+    const opt = this.bingoOpt(m);
+    this.stopPlay(true);
+    this.bingoG = null;
+    const mine = rows.find((r) => r.me);
+    let res = null;
+    if (mine && rows.length > 1) res = mine.rank === 1 ? (rows.filter((r) => r.rank === 1).length > 1 ? 'draw' : 'win') : 'lose';
+    if (mine) {
+      this.app.addRecord({ mode: 'bingo', start: m.start, goal: `ビンゴ${opt.lines}列`, strokes: mine.strokes, done: mine.done, res, ms: mine.ms, par: null });
+      social.addDex(mine.path || []);
+      const ids = [];
+      if ((mine.bl || 0) >= 1) ids.push('bingo');
+      if ((mine.bl || 0) >= 3) ids.push('bingo3');
+      if (res === 'win') ids.push('champion');
+      social.award(ids);
+      if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
+    }
+    const title = !mine ? '結果発表' : res === 'win' ? '優勝！' : res === 'draw' ? '同率1位' : `${mine.rank}位`;
+    const en = !mine ? 'RESULT' : res === 'win' ? 'CHAMPION' : res === 'draw' ? 'TIE' : mine.done ? 'BINGO!' : 'NO BINGO';
+    bingo.showNetResult(this.app, {
+      g, rows, opt, title, en, cls: res === 'lose' || !mine ? 'lose' : 'win',
+      buttons: [
+        { label: '待合室にもどる', cls: 'primary', fn: () => this.backToLobby(false) },
+        { label: 'リプレイ（みんなの動きを再生）', fn: () => this.app.openReplay(rows.map((r) => ({ name: r.name, me: r.me, path: r.path, times: r.times, log: r.log, done: r.done })), { goal: 'ビンゴ' }) },
+        { label: '部屋から出る', cls: 'ghost', fn: () => this.leave() },
+      ],
+    });
   }
 
   // ---------- 部屋のCOM（ホストの画面で動かす） ----------

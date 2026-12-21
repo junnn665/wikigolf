@@ -296,6 +296,68 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
     await ctx.close();
   }
+  // ---------- ビンゴのオンライン対戦 ----------
+  {
+    const ctx = await b.newContext({ viewport: { width: 800, height: 820 } });
+    await setup(ctx);
+    const p = await ctx.newPage();
+    const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(`${BASE}/tests/online.html`);
+    await p.waitForTimeout(800);
+    const A = p.frame({ url: /pid=alice/ });
+    let B = p.frame({ url: /pid=bob/ });
+    await A.click('[data-go="online"]');
+    await A.fill('#mp-name', 'アリス');
+    await A.click('#mp-create');
+    await A.waitForSelector('#lobby:not(.hidden)');
+    const code = (await A.textContent('#lb-tiles')).trim();
+    await B.click('[data-go="online"]');
+    await B.fill('#mp-name', 'ボブ');
+    await B.fill('#mp-code', code);
+    await B.click('#mp-join');
+    await B.waitForSelector('#lobby:not(.hidden)');
+    await A.click('#lb-kind [data-k="bingo"]');
+    await A.waitForSelector('#lb-bgopts:not(.off)');
+    ok(!(await A.isVisible('#lb-picker')), 'ビンゴにするとお題えらびが消える');
+    await B.waitForFunction(() => document.getElementById('lb-guest').textContent.includes('ビンゴ対戦'), null, { timeout: 4000 });
+    ok(true, 'ゲストにビンゴ対戦と見える');
+    await A.evaluate(() => {
+      const cells = Array.from({ length: 25 }, (_, i) => `ダミー${i}`);
+      cells[0] = '寿司'; cells[6] = '魚'; cells[12] = null; cells[18] = 'サメ'; cells[24] = 'クジラ';
+      window.__wgBingoCard = { cells, start: '日本' };
+    });
+    await A.click('#lb-start');
+    await B.waitForSelector('#play:not(.hidden) .bg-mini', { timeout: 10000 });
+    await A.waitForSelector('#play:not(.hidden) .bg-mini', { timeout: 10000 });
+    ok(true, '2人ともビンゴカードでスタート');
+    await B.waitForSelector(linkT('寿司'));
+    await B.click(linkT('寿司'));
+    await A.waitForFunction(() => document.getElementById('pl-rivals').textContent.includes('1マス'), null, { timeout: 4000 });
+    ok(true, `相手のビンゴの進み具合が見える：${(await A.textContent('#pl-rivals')).replace(/\s+/g, ' ').slice(0, 80)}`);
+    // 再読みこみしてもマスが戻る
+    await B.evaluate(() => { window.onbeforeunload = null; location.reload(); }).catch(() => {});
+    await p.waitForTimeout(1500);
+    B = p.frame({ url: /pid=bob/ });
+    await B.waitForSelector('#play:not(.hidden) .bg-mini', { timeout: 8000 });
+    await B.waitForFunction(() => document.getElementById('pl-board-h').textContent.includes('マス 1/24'), null, { timeout: 5000 });
+    ok(true, '再読みこみしてもビンゴのマスが戻る');
+    for (const t of ['魚', 'サメ', 'クジラ']) { await B.waitForSelector(linkT(t)); await B.click(linkT(t)); await B.waitForFunction((x) => document.getElementById('pl-title').textContent === x || !document.getElementById('result').classList.contains('hidden'), t); }
+    await B.waitForSelector('#wait-list li', { timeout: 6000 });
+    ok((await B.textContent('.modal h2')).includes('BINGO'), 'ビンゴしたら待機画面');
+    await A.click('[data-play="giveup"]');
+    await A.click('.modal [data-a="yes"]');
+    await B.waitForSelector('#result:not(.hidden)', { timeout: 6000 });
+    await A.waitForSelector('#result:not(.hidden)', { timeout: 6000 });
+    ok((await B.textContent('.res-title')).includes('優勝'), `ボブが優勝：${await B.textContent('.res-title')}`);
+    ok((await A.textContent('.res-title')).includes('2位'), `アリスは2位：${await A.textContent('.res-title')}`);
+    ok(await B.locator('.res-row .bg-tiny').count() === 2, '結果にみんなのマス');
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/12-bingo-online.png` });
+    await A.click('#res-btns .btn.primary');
+    await A.waitForSelector('#lobby:not(.hidden)');
+    ok(await A.isVisible('#lb-bgopts'), '待合室にもどってもビンゴの設定のまま');
+    ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
+    await ctx.close();
+  }
   // ---------- 新機能：コース作り・OB・クラブ・振り返り・再開・ラウンド・図鑑・チーム戦・観戦 ----------
   {
     const ctx = await b.newContext({ viewport: { width: 1200, height: 820 } });

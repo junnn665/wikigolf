@@ -1,5 +1,5 @@
 // リプレイ（#10）：みんなのショットを時間の順に再生する
-import { esc, openModal, fmtTime, sfx } from './util.js?v=9';
+import { esc, openModal, fmtTime, sfx } from './util.js?v=10';
 
 /** 時刻 t（開始からのms）での位置 */
 function at(run, t) {

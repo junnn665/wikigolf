@@ -1,10 +1,10 @@
 // ビンゴ：5×5のマスに記事名が並ぶ。通った記事のマスが埋まり、決めた列数そろえたら勝ち
 // まんなかは FREE。カードは「今日のビンゴ」（日付で決まるのでみんな同じ）か、ランダム
-import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=9';
-import { TOPICS, dailyKey } from './topics.js?v=9';
-import * as wiki from './wiki.js?v=9';
-import { Play } from './play.js?v=9';
-import * as social from './social.js?v=9';
+import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=10';
+import { TOPICS, dailyKey } from './topics.js?v=10';
+import * as wiki from './wiki.js?v=10';
+import { Play } from './play.js?v=10';
+import * as social from './social.js?v=10';
 
 const FREE = 12;
 /** そろう列：よこ5・たて5・ななめ2 */
@@ -47,6 +47,30 @@ const short = (t) => { const s = String(t).replace(/\s*\(.*?\)$/, ''); return [.
 const bestKey = (daily, lines) => `${daily ? 'd' : 'r'}${lines}`;
 const shareGrid = (marked) => [0, 1, 2, 3, 4].map((i) => [0, 1, 2, 3, 4].map((j) => { const x = i * 5 + j; return x === FREE ? '⭐' : marked[x] ? '🟩' : '⬜'; }).join('')).join('\n');
 
+/** オンライン用：埋まったマスを '0'/'1' の25文字に */
+export const marksStr = (marked) => marked.map((x) => (x ? '1' : '0')).join('');
+const fromStr = (s) => [...String(s || '')].map((c) => c === '1');
+/** 25マスの小さなグリッド（相手の進み具合・結果用） */
+export function tinyGrid(mk) {
+  const m = fromStr(mk);
+  const ln = new Set(doneLines(m).flat());
+  return `<span class="bg-tiny">${Array.from({ length: 25 }, (_, i) => `<i class="${i === FREE ? 'free' : ''} ${m[i] || i === FREE ? 'on' : ''} ${ln.has(i) ? 'line' : ''}"></i>`).join('')}</span>`;
+}
+/** ビンゴ対戦の順位：先にそろえた人（少ない打数→速い）、そろわなければ列の数→マスの数 */
+export function rankBingo(rows) {
+  const key = (r) => (r.done ? [0, r.strokes, Math.round(r.ms || 0)] : [1, -(r.bl || 0), -(r.bg || 0), r.strokes || 0]);
+  const cmp = (a, b) => { const x = key(a); const y = key(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+  rows.sort((a, b) => cmp(a, b) || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+  for (const r of rows) {
+    const first = rows.findIndex((x) => cmp(x, r) === 0);
+    const same = rows.filter((x) => cmp(x, r) === 0).length > 1;
+    r.rank = first + 1;
+    r.pos = `${same ? 'T' : ''}${first + 1}`;
+  }
+  return rows;
+}
+const progText = (r, lines) => (r.done ? `BINGO ${r.strokes}打` : `${r.bl || 0}/${lines}列・${r.bg || 0}マス${r.gaveUp ? '（終了）' : ''}`);
+
 let cur = null; // いまのビンゴ
 export function stopBingo() { if (cur && cur.play) cur.play.destroy(); cur = null; }
 
@@ -58,23 +82,37 @@ export function stopBingo() { if (cur && cur.play) cur.play.destroy(); cur = nul
 export async function playBingo(app, opt) {
   stopBingo();
   const { cells, start, lines, daily = null } = opt;
+  const net = opt.net || null;
   const marked = cells.map((c, i) => i === FREE);
   const left = new Set(cells.filter(Boolean));
   const g = { opt, marked, left, got: [] };
   cur = g;
+  // 再読みこみ：通った記事からマスを埋めなおす
+  if (net && net.resume && net.resume.path) {
+    net.resume.path.forEach((t, n) => { const i = cells.indexOf(t); if (n > 0 && i >= 0 && !marked[i]) { marked[i] = true; left.delete(t); g.got.push({ t, n }); } });
+  }
+  g.count = () => marked.filter(Boolean).length - 1;
+  g.lines = () => doneLines(marked).length;
+  g.mk = () => marksStr(marked);
   const lineSet = () => new Set(doneLines(marked).flat());
   const miniHtml = () => {
     const ls_ = lineSet();
     return `<div class="bg-mini">${cells.map((c, i) => `<span class="${i === FREE ? 'free' : ''} ${marked[i] ? 'on' : ''} ${ls_.has(i) ? 'line' : ''}">${i === FREE ? '★' : esc(short(c))}</span>`).join('')}</div>`;
   };
   const head = () => `BINGO<span class="bh-sub">${doneLines(marked).length} / ${lines}列 ・ マス ${marked.filter(Boolean).length - 1}/24 ・ タップでカード</span>`;
-  await app.countdown();
+  const rivalsHtml = () => {
+    if (!net) return '';
+    const rows = rankBingo([{ name: 'あなた', me: true, done: g.play && g.play.done, gaveUp: g.play && g.play.gaveUp, strokes: g.play ? g.play.strokes : 0, ms: g.play && g.play.done ? g.play.elapsed : null, bl: g.lines(), bg: g.count(), mk: g.mk() }, ...net.rivals()]);
+    return rows.map((r) => `<div class="lb ${r.me ? 'me' : ''} ${r.done ? 'done' : ''} ${r.gaveUp ? 'out' : ''}"><span class="pos">${esc(r.pos)}</span><span class="nm">${r.me ? `<b>${esc(r.name)}</b>` : esc(r.name)}<small>${esc(progText(r, lines))}</small></span><span class="st">${tinyGrid(r.mk)}</span><span class="tp">${r.strokes || 0}打</span></div>`).join('');
+  };
+  if (!net) await app.countdown();
   if (cur !== g) return;
   app.show('play');
   $('pl-stamp').classList.add('hidden');
   g.play = new Play({
     start, goal: `ビンゴ ${lines}列`, strict: false, par: null, hole: '🎱', hazards: [], clubs: false, noGoal: true, mark: left,
-    boardHtml: () => ({ head: head(), html: miniHtml() }),
+    ...(net ? { limitAt: net.limitAt || null, now: net.now, t0: net.t0, resume: net.resume || null, onSave: net.onSave } : {}),
+    boardHtml: () => ({ head: head(), html: miniHtml() + rivalsHtml() }),
     onStandings: () => openCard(g),
     onGoalInfo: () => openCard(g),
     onMove: (st) => {
@@ -93,12 +131,17 @@ export async function playBingo(app, opt) {
         }
         if (n >= lines) setTimeout(() => { if (cur === g && g.play && !g.play.done) g.play.finish(true); }, 50);
       }
+      if (net && net.onMove) net.onMove(st, g);
       g.play.renderRivals();
     },
     finishFx: () => bingoFx(lines),
-    onFinish: (st) => setTimeout(() => { if (cur === g) showResult(app, g, st); }, st.done ? 2200 : 0),
+    onFinish: (st) => {
+      if (net) { net.onFinish(st, g); return; }
+      setTimeout(() => { if (cur === g) showResult(app, g, st); }, st.done ? 2200 : 0);
+    },
   });
   g.play.renderRivals();
+  return g;
 }
 
 function bingoFx(lines) {
@@ -175,6 +218,34 @@ function showResult(app, g, st) {
     box.appendChild(el);
   }
   if (g.play) { g.play.destroy(); g.play = null; }
+}
+
+/** オンライン対戦の結果（rows は rankBingo ずみ） */
+export function showNetResult(app, { g, rows, opt, title, en, cls, buttons }) {
+  const { cells, lines, daily } = opt;
+  app.show('result');
+  $('res-head').className = `res-head ${cls}`;
+  $('res-head').innerHTML = `<div class="res-en">${esc(en)}</div><div class="res-title">${esc(title)}</div>
+    <div class="res-sub">ビンゴ対戦 ・ ${lines}列 ・ ${daily ? `今日のカード ${esc(daily)}` : 'ランダムカード'}</div>`;
+  const marked = g ? g.marked : cells.map((c, i) => i === FREE);
+  const ln = new Set(doneLines(marked).flat());
+  $('res-body').innerHTML = `<div class="board-h">FINAL LEADERBOARD</div>${rows.map((r) => `<div class="res-row ${r.me ? 'me' : ''} ${r.done ? '' : 'out'}">
+      <div class="rr-top"><span class="pos">${esc(r.pos)}</span><span class="nm">${esc(r.name)}</span>
+        <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : `${r.bl || 0}<small>列</small>`}</b>
+        <span class="tp">${r.done ? fmtTime(r.ms) : `${r.bg || 0}マス`}</span>${tinyGrid(r.mk)}</div>
+      <details ${r.me ? 'open' : ''}><summary>ショットの記録（${Math.max(0, (r.path || []).length - 1)}打）</summary><ol class="route">${(r.path || []).map((t) => `<li><a href="${esc(wiki.wikiUrl(t))}" target="_blank" rel="noopener">${esc(t)}${cells.includes(t) ? ' 🎱' : ''}</a></li>`).join('')}</ol></details>
+    </div>`).join('')}
+    <div class="board-h" style="margin-top:16px">あなたのカード</div>
+    <div class="bg-card result">${cells.map((c, i) => `<a class="${i === FREE ? 'free' : ''} ${marked[i] ? 'on' : ''} ${ln.has(i) ? 'line' : ''}" ${c ? `href="${esc(wiki.wikiUrl(c))}" target="_blank" rel="noopener"` : ''}>${i === FREE ? 'FREE' : esc(c)}</a>`).join('')}</div>`;
+  const box = $('res-btns');
+  box.innerHTML = '';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.className = `btn big ${b.cls || ''}`;
+    el.textContent = b.label;
+    el.onclick = () => { sfx.click(); b.fn(el); };
+    box.appendChild(el);
+  }
 }
 
 /** ビンゴの設定画面のベスト表示 */
