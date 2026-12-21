@@ -1,7 +1,7 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
-import * as wiki from './wiki.js?v=6';
-import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=6';
-import { toPar, scoreName } from './golf.js?v=6';
+import * as wiki from './wiki.js?v=7';
+import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=7';
+import { toPar, scoreName } from './golf.js?v=7';
 
 let current = null;
 // ブラウザの「戻る」は1打戻る扱い（#4）

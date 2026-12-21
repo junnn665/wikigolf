@@ -10,14 +10,14 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=6';
-import { Play } from './play.js?v=6';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=6';
-import { LEVELS, GENRES } from './topics.js?v=6';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=6';
-import * as wiki from './wiki.js?v=6';
-import * as social from './social.js?v=6';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=6';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=7';
+import { Play } from './play.js?v=7';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=7';
+import { LEVELS, GENRES } from './topics.js?v=7';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=7';
+import * as wiki from './wiki.js?v=7';
+import * as social from './social.js?v=7';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=7';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -535,7 +535,7 @@ export class Online {
         const out = this.rankLive(m, rows);
         const multi = (m.holes || 1) > 1;
         const lab = MODE_LABEL[m.mode || 'stroke'];
-        return { rows: out, head: `LEADERBOARD<span class="bh-sub">${multi ? `HOLE ${m.hole}/${m.holes} ・ 右は合計` : esc(lab)} ・ タップで順位表</span>` };
+        return { rows: out, head: `LEADERBOARD<span class="bh-sub">${multi ? `HOLE ${m.hole}/${m.holes} ・ 右は合計` : `${esc(lab)}${(m.mode || 'stroke') === 'stroke' ? ' ・ 右はpt' : ''}`} ・ タップで順位表</span>` };
       },
       onStandings: () => this.openStand(),
       canShoot: team ? () => {
@@ -734,7 +734,8 @@ export class Online {
         r.tp = mode === 'pts' ? `${r.ptTotal}pt` : `計${r.total}`;
       } else {
         r.st = mode === 'pts' && r.done ? `${r.pts}pt` : `${r.strokes}打`;
-        r.tp = mode === 'hcp' && r.done ? fmtNet(r.net) : r.done ? toPar(r.strokes, par) : '';
+        // ふつうの勝負でも、カップインした人の pt を右に出す
+        r.tp = mode === 'hcp' && r.done ? fmtNet(r.net) : mode === 'pts' ? (r.done ? toPar(r.strokes, par) : '') : r.pts != null ? `${r.pts}pt` : '';
       }
     }
     return rows;
@@ -886,7 +887,7 @@ export class Online {
     const lastHole = !multi || m.hole >= m.holes;
     if (multi && lastHole && this.roundWin) { social.award(['champion']); this.roundWin = false; }
     this.app.showResult({
-      title, en, sub, par, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows, extra,
+      title, en, sub, par, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows, extra, ptsRule: m.mode === 'pts',
       buttons: [
         { label: lastHole ? '待合室にもどる' : (this.isHost() ? `次のホールへ（${m.hole + 1} / ${m.holes}）` : '待合室で次のホールを待つ'), cls: 'primary', fn: () => this.backToLobby(!lastHole) },
         { label: 'リプレイ（みんなの動きを再生）', fn: () => this.app.openReplay(rows.map((r) => ({ name: r.name.replace(/（.*?）/g, ''), me: r.me, path: r.path, times: r.times, log: r.log, done: r.done })), { goal: m.goal }) },

@@ -1,16 +1,16 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js?v=6';
-import { Play, shotSquares } from './play.js?v=6';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=6';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=6';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=6';
-import * as wiki from './wiki.js?v=6';
-import { Online } from './net.js?v=6';
-import { onConn, isConnected } from './cloud.js?v=6';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=6';
-import { caddieReview, routeMap } from './review.js?v=6';
-import * as social from './social.js?v=6';
-import { openReplay } from './replay.js?v=6';
+import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js?v=7';
+import { Play, shotSquares } from './play.js?v=7';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=7';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=7';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=7';
+import * as wiki from './wiki.js?v=7';
+import { Online } from './net.js?v=7';
+import { onConn, isConnected } from './cloud.js?v=7';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=7';
+import { caddieReview, routeMap } from './review.js?v=7';
+import * as social from './social.js?v=7';
+import { openReplay } from './replay.js?v=7';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate'];
 export function show(id) {
@@ -106,7 +106,7 @@ function renderRecords() {
  * rows: [{ name, strokes, done, gaveUp, timeUp, ms, path, me, rank, hcp, net }]
  * extra: 追加のHTML（路線図・最短ルート・キャディの振り返り）
  */
-export function showResult({ title, en = '', cls = '', sub = '', topic, par = null, rows, buttons, extra = '' }) {
+export function showResult({ title, en = '', cls = '', sub = '', topic, par = null, rows, buttons, extra = '', ptsRule = false }) {
   show('result');
   $('res-head').className = `res-head ${cls}`;
   $('res-head').innerHTML = `${en ? `<div class="res-en">${esc(en)}</div>` : ''}<div class="res-title">${title}</div>${sub ? `<div class="res-sub">${sub}</div>` : ''}
@@ -116,7 +116,8 @@ export function showResult({ title, en = '', cls = '', sub = '', topic, par = nu
     return `<div class="res-row ${r.me ? 'me' : ''} ${r.done ? '' : 'out'}">
       <div class="rr-top"><span class="pos">${r.rank || '–'}</span><span class="nm">${esc(r.name)}</span>
         <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : r.timeUp ? '時間切れ' : r.away ? '一時退出' : 'ギブアップ'}</b>
-        <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span></div>
+        <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span>
+        ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null; return `<span class="ptb ${ptsRule ? 'main' : ''}">${rt ? `${rt.pts}<small>pt</small>` : '–'}</span>`; })()}</div>
       ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null; return rt ? `<div class="rr-pts"><span class="g g-${rt.grade}">${rt.grade}</span>査定 <b>${rt.pts}</b>pt<small>打数 ${rt.base} ＋ タイム ${rt.bonus}${rt.pen ? ` − クラブ ${rt.pen}` : ''}（1打 ${rt.spd.toFixed(1)}秒・${gradeName(rt.grade)}）</small></div>` : ''; })()}
       ${r.net != null ? `<div class="rr-net">ハンデ ${fmtHcp(r.hcp)} ・ ネット ${r.net > 0 ? '+' : ''}${r.net.toFixed(1)}</div>` : ''}
       <details ${r.me || rows.length <= 2 ? 'open' : ''}><summary>ショットの記録${r.ms != null && r.done ? ` ・ ${fmtTime(r.ms)}` : ''}</summary>
@@ -225,6 +226,23 @@ let coms = (() => {
 })();
 const saveComs = () => ls.setJson('wg_coms', coms);
 let comAuto = ls.get('wg_comauto') === '1';
+let comRule = ls.get('wg_comrule') === 'pts' ? 'pts' : 'stroke';
+const RULE_D = { stroke: '打数が少ない人が勝ち（同じ打数なら引き分け）。ptは参考に表示', pts: '査定pt（打数＋タイム−クラブ）が高い人が勝ち。遠回りでも速ければ逆転できる' };
+function renderRule() {
+  $('com-rule').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.r === comRule));
+  $('com-rule-d').textContent = RULE_D[comRule];
+}
+$('com-rule').addEventListener('click', (e) => { const b = e.target.closest('button[data-r]'); if (!b) return; sfx.click(); comRule = b.dataset.r; ls.set('wg_comrule', comRule); renderRule(); });
+/** pt（カップインしていなければ null） */
+const ptOf = (r, par) => (r.done && r.ms != null ? (rating(r.strokes, par, r.ms, true, r.clubs) || { pts: 0 }).pts : null);
+/** COM戦の順位：rule=pts なら pt の高い順、ふつうは打数の少ない順。rows に rank・pts を付けて並べる */
+function rankCom(rows, par, rule) {
+  for (const r of rows) r.pts = ptOf(r, par);
+  const better = (x, r) => (rule === 'pts' ? x.pts > r.pts : x.strokes < r.strokes);
+  for (const r of rows) r.rank = r.done ? 1 + rows.filter((x) => x.done && better(x, r)).length : null;
+  rows.sort((a, b) => (b.done - a.done) || (a.done ? (rule === 'pts' ? b.pts - a.pts : a.strokes - b.strokes) : a.strokes - b.strokes) || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+  return rows;
+}
 /** 古い保存データ（comLevel だけ）にも対応 */
 const sessComs = (s) => (Array.isArray(s.coms) && s.coms.length ? s.coms.map(okCom) : s.mode === 'com' ? [okCom(s.comLevel)] : []);
 const cName = (c, i, n) => comName(c.lv, i, n, c.st);
@@ -271,6 +289,7 @@ function openSetup(m) {
   $('setup-title').textContent = m === 'com' ? 'COM と対戦' : 'ひとりで練習';
   $('setup-com').classList.toggle('hidden', m !== 'com');
   renderComs();
+  renderRule();
   $('holes-seg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === holesN));
   renderPicker($('setup-topic'), topic);
   show('setup');
@@ -341,7 +360,7 @@ $('setup-start').addEventListener('click', (e) => {
   sfx.click();
   let n = holesN;
   if (topic.kind === 'custom' && n > 1) { toast('自分で決めたお題は1ホールだけです'); n = 1; }
-  startSession({ mode, coms: mode === 'com' ? coms.map((c) => ({ ...c })) : [], auto: mode === 'com' && comAuto, holes: n, base: { ...topic } }, e.currentTarget);
+  startSession({ mode, coms: mode === 'com' ? coms.map((c) => ({ ...c })) : [], auto: mode === 'com' && comAuto, rule: mode === 'com' ? comRule : 'stroke', holes: n, base: { ...topic } }, e.currentTarget);
 });
 
 function endGame() {
@@ -437,10 +456,25 @@ async function playHole({ btn, resume } = {}) {
     resume: st0, t0: st0 ? Date.now() - (st0.ms || 0) : undefined,
     rivals: () => {
       const out = [];
-      for (const c of g.coms) out.push({ name: c.name, strokes: c.strokes, cur: c.cur, done: c.done, gaveUp: c.gaveUp, think: c.done || c.gaveUp ? '' : c.think, pulse: Date.now() - c.pulse < 900 });
+      for (const c of g.coms) out.push({ name: c.name, strokes: c.strokes, cur: c.cur, done: c.done, gaveUp: c.gaveUp, ms: c.ms, think: c.done || c.gaveUp ? '' : c.think, pulse: Date.now() - c.pulse < 900 });
       if (g.ghost && g.play) out.push(social.ghostAt(g.ghost, g.play.elapsed));
       return out;
     },
+    // COM戦：勝負のしかたに合わせた順位と、カップインした人のpt
+    rankRows: g.coms.length ? (rows, pl) => {
+      const me = rows.find((r) => r.me);
+      if (me) { me.ms = pl.done ? pl.elapsed : null; me.clubs = pl.clubsUsed; }
+      const others = rows.filter((r) => r.ghost);
+      const main = rankCom(rows.filter((r) => !r.ghost), pl.par, s.rule);
+      for (const r of main) {
+        const same = main.filter((x) => x.rank != null && x.rank === r.rank).length > 1;
+        r.pos = r.rank == null ? (r.gaveUp ? '–' : '') : `${same ? 'T' : ''}${r.rank}`;
+        r.st = s.rule === 'pts' && r.pts != null ? `${r.pts}pt` : `${r.strokes}打`;
+        r.tp = r.done ? (s.rule === 'pts' ? `${r.strokes}打` : r.pts != null ? `${r.pts}pt` : toPar(r.strokes, pl.par)) : '';
+      }
+      for (const r of others) { r.pos = '👻'; r.st = `${r.strokes}打`; r.tp = ''; }
+      return { rows: [...main, ...others], head: `LEADERBOARD<span class="bh-sub">${s.rule === 'pts' ? 'タイム込み（ptで勝負）' : '打数で勝負 ・ 右はpt'}</span>` };
+    } : undefined,
     onSave: () => saveProgress(),
     onFinish: (st) => {
       const left = g.coms.filter((c) => !c.done && !c.gaveUp);
@@ -471,13 +505,11 @@ function checkEnd(g) {
   const meRow = { name: 'あなた', strokes: st.strokes, done: st.done, gaveUp: st.gaveUp, timeUp: p.timeUp, ms: st.ms, path: st.path, clubs: st.clubsUsed, me: true, rank: st.done ? 1 : null };
   let rows = [meRow];
   const runs = [{ name: 'あなた', path: st.path, me: true }];
-  const comRows = g.coms.map((c) => ({ name: c.name, level: c.level, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path, times: c.times }));
+  const comRows = g.coms.map((c) => ({ name: c.name, level: c.level, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path, times: c.times, ms: c.ms }));
   let myRank = null;
   if (comRows.length) {
     // 順位：カップインした人の中で打数が少ない順（COM戦は同じ打数なら同じ順位）
-    rows = [meRow, ...comRows];
-    for (const r of rows) r.rank = r.done ? 1 + rows.filter((x) => x.done && x.strokes < r.strokes).length : null;
-    rows.sort((a, b) => (b.done - a.done) || (a.done ? a.strokes - b.strokes : 0) || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+    rows = rankCom([meRow, ...comRows], par, s.rule);
     myRank = meRow.rank;
     const anyDone = rows.some((r) => r.done);
     if (!anyDone) res = 'draw';
@@ -485,7 +517,8 @@ function checkEnd(g) {
     else res = 'lose';
     comRows.forEach((c, i) => runs.push({ name: comRows.length > 1 ? `COM ${'ABCD'[i]}` : 'COM', path: c.path }));
     // COMの強さごとの成績
-    for (const c of comRows) addComStat(c.level, st.done && (!c.done || st.strokes < c.strokes) ? 'w' : c.done && (!st.done || c.strokes < st.strokes) ? 'l' : 'd');
+    const beat = (a, b) => a.done && (!b.done || (s.rule === 'pts' ? a.pts > b.pts : a.strokes < b.strokes));
+    for (const c of comRows) addComStat(c.level, beat(meRow, c) ? 'w' : beat(c, meRow) ? 'l' : 'd');
   }
   const adj = s.holes === 1 ? autoAdjust(s, res) : '';
   if (g.ghost) runs.push({ name: 'ゴースト', path: g.ghost.path });
@@ -495,7 +528,7 @@ function checkEnd(g) {
   social.saveGhost(t, st);
   social.addTopicStat(t, st);
   if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
-  s.card.push({ start: t.start, goal: t.goal, par, strokes: st.strokes, done: st.done, coms: comRows.map((c) => ({ strokes: c.strokes, done: c.done })), topic: { kind: 'custom', start: t.start, goal: t.goal, strict: !!t.strict, hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards, clubs: t.clubs !== false } });
+  s.card.push({ start: t.start, goal: t.goal, par, strokes: st.strokes, done: st.done, pt: ptOf(meRow, par) || 0, coms: comRows.map((c) => ({ strokes: c.strokes, done: c.done, pt: c.pts || 0 })), topic: { kind: 'custom', start: t.start, goal: t.goal, strict: !!t.strict, hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards, clubs: t.clubs !== false } });
   // 今日のホール：ベストと全国ランキング
   let sub = '';
   if (s.daily) {
@@ -512,8 +545,8 @@ function checkEnd(g) {
   if (!last) btns.push({ label: `次のホールへ（${s.idx + 2} / ${s.holes}）`, cls: 'primary', fn: () => { s.idx++; playHole(); } });
   else if (s.holes > 1) btns.push({ label: 'ラウンドの結果を見る', cls: 'primary', fn: () => showRound() });
   else if (s.daily) btns.push({ label: 'ランキングとみんなの地図', cls: 'primary', fn: () => openDaily() });
-  else if (!s.courseId) btns.push({ label: '次のホールへ', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, holes: 1, base: nextTopic(s.base) }) });
-  if (s.holes === 1) btns.push({ label: s.mode === 'com' && res === 'lose' ? 'リベンジ（同じホール・同じCOM）' : '同じホールをもう一回', fn: () => startSession({ mode: s.mode, coms: res === 'lose' && !s.auto ? sessComs(s) : s.coms, auto: s.auto, holes: 1, daily: s.daily, courseId: s.courseId, base: { ...t, kind: 'custom', hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards } }) });
+  else if (!s.courseId) btns.push({ label: '次のホールへ', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, rule: s.rule, holes: 1, base: nextTopic(s.base) }) });
+  if (s.holes === 1) btns.push({ label: s.mode === 'com' && res === 'lose' ? 'リベンジ（同じホール・同じCOM）' : '同じホールをもう一回', fn: () => startSession({ mode: s.mode, coms: res === 'lose' && !s.auto ? sessComs(s) : s.coms, auto: s.auto, rule: s.rule, holes: 1, daily: s.daily, courseId: s.courseId, base: { ...t, kind: 'custom', hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards } }) });
   if (comRows.length || g.ghost) {
     const rp = [{ name: 'あなた', me: true, path: st.path, times: st.times, log: st.log, done: st.done }, ...comRows.map((c) => ({ name: c.name, path: c.path, times: c.times, done: c.done }))];
     if (g.ghost && g.ghost.times) rp.push({ name: g.ghost.label, path: g.ghost.path, times: g.ghost.times, done: true });
@@ -527,7 +560,8 @@ function checkEnd(g) {
   const multi = comRows.length > 1;
   const winners = rows.filter((r) => r.rank === 1);
   const winner = winners[0];
-  const winText = winners.length > 1 ? `${winners.map((r) => (r.me ? 'あなた' : r.name)).join('・')}が同率1位（${winner.strokes}打）` : winner ? `優勝は${winner.name}（${winner.strokes}打）` : '';
+  const wsc = (r) => (s.rule === 'pts' ? `${r.pts}pt` : `${r.strokes}打`);
+  const winText = winners.length > 1 ? `${winners.map((r) => (r.me ? 'あなた' : r.name)).join('・')}が同率1位（${wsc(winner)}）` : winner ? `優勝は${winner.name}（${wsc(winner)}）` : '';
   const head = s.mode === 'com'
     ? {
       title: res === 'win' ? (multi ? '優勝！' : 'あなたの勝ち')
@@ -538,8 +572,8 @@ function checkEnd(g) {
     }
     : { title: st.done ? nm.ja : 'ギブアップ', en: st.done ? nm.en : 'NO RETURN', cls: st.done ? 'win' : 'lose' };
   const rt = st.done ? rating(st.strokes, par, st.ms, true, st.clubsUsed) : null;
-  const subLine = [adj, g.prep.crowd || '', multi && res !== 'win' && winner ? winText : '', st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', rt ? `査定 ${rt.pts}pt・スピード${rt.grade}` : '', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
-  showResult({ ...head, sub: subLine, topic: t, par, rows, buttons: btns, extra: resultExtras({ runs, topic: t, prep: g.prep, st }) });
+  const subLine = [s.mode === 'com' && s.rule === 'pts' ? 'タイム込み（ptで勝負）' : '', adj, g.prep.crowd || '', multi && res !== 'win' && winner ? winText : '', st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', rt ? `査定 ${rt.pts}pt・スピード${rt.grade}` : '', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
+  showResult({ ...head, ptsRule: s.rule === 'pts', sub: subLine, topic: t, par, rows, buttons: btns, extra: resultExtras({ runs, topic: t, prep: g.prep, st }) });
   fillReview(st, t, g.prep.hazards);
   game = null;
   p.destroy();
@@ -557,32 +591,39 @@ function showRound() {
   const hc = (h, i) => (h.coms ? h.coms[i] : i === 0 ? h.com : null);  // 古い保存データは com ひとつ
   const comT = lvs.map((c, i) => sum((h) => { const c = hc(h, i); return c && c.done ? c.strokes : pp(h) + 4; }));
   const vs = comT.length > 0;
-  const myPlace = 1 + comT.filter((x) => x < meT).length;
+  // pt の合計（ギブアップのホールは0pt）
+  const mePt = sum((h) => h.pt || 0);
+  const comPt = lvs.map((c, i) => sum((h) => { const x = hc(h, i); return (x && x.pt) || 0; }));
+  const ptsRule = s.rule === 'pts';
+  // 小さいほど上（pt勝負なら pt をマイナスにして比べる）
+  const meK = ptsRule ? -mePt : meT;
+  const comK = comT.map((x, i) => (ptsRule ? -comPt[i] : x));
+  const myPlace = 1 + comK.filter((x) => x < meK).length;
   const ids = [];
   if (s.holes >= 9) ids.push('round9');
   if (s.holes >= 18) ids.push('round18');
   if (meT < parT) ids.push('underround');
-  if (vs && myPlace === 1 && comT.every((x) => x > meT)) {
+  if (vs && myPlace === 1 && comK.every((x) => x > meK)) {
     if (lvs.some((c) => c.lv === 'strong' || c.lv === 'oni')) ids.push('comstrong');
     if (lvs.some((c) => c.lv === 'oni')) ids.push('comoni');
     if (lvs.length >= 3) ids.push('comrumble');
   }
   social.award(ids);
   const d = meT - parT;
-  const res = !vs ? null : comT.every((x) => meT < x) ? 'win' : comT.some((x) => x < meT) ? 'lose' : 'draw';
+  const res = !vs ? null : comK.every((x) => meK < x) ? 'win' : comK.some((x) => x < meK) ? 'lose' : 'draw';
   const names = lvs.map((c, i) => cName(c, i, lvs.length));
   const adj = autoAdjust(s, res);
   show('result');
   $('res-head').className = `res-head ${res || (d <= 0 ? 'win' : '')}`;
   $('res-head').innerHTML = `<div class="res-en">${res === 'win' ? 'CHAMPION' : res === 'lose' ? 'RUNNER-UP' : res === 'draw' ? 'PLAYOFF' : 'ROUND COMPLETE'}</div>
-    <div class="res-title">${s.holes}ホール ${meT}打（${fmtD(d)}）</div>
-    ${vs ? `<div class="res-sub">${lvs.length > 1 ? `${myPlace}位 / ${lvs.length + 1}人 ・ ` : ''}${names.map((n, i) => `${esc(n)} ${comT[i]}打`).join(' ・ ')} ・ ${{ win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res]}${adj ? ` ・ ${adj}` : ''}</div>` : ''}`;
+    <div class="res-title">${s.holes}ホール ${meT}打（${fmtD(d)}）<span class="res-pt">${mePt}<small>pt</small></span></div>
+    ${vs ? `<div class="res-sub">${ptsRule ? 'タイム込み（ptで勝負） ・ ' : ''}${lvs.length > 1 ? `${myPlace}位 / ${lvs.length + 1}人 ・ ` : ''}${names.map((n, i) => `${esc(n)} ${ptsRule ? `${comPt[i]}pt` : `${comT[i]}打`}`).join(' ・ ')} ・ ${{ win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res]}${adj ? ` ・ ${adj}` : ''}</div>` : ''}`;
   // 列：H・ホール・PAR・あなた・（COMごと／差）
   const cols = vs ? lvs.length : 1;
   const grid = `style="grid-template-columns:24px 1fr 30px 32px repeat(${cols}, ${vs && cols > 1 ? 30 : 40}px)"`;
-  const standings = vs ? [{ name: 'あなた', t: meT, me: true }, ...names.map((n, i) => ({ name: n, t: comT[i] }))].sort((a, b) => a.t - b.t || (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [];
-  $('res-body').innerHTML = `${lvs.length > 1 ? `<div class="board-h">ROUND STANDINGS</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>打</span><span>差</span></div>
-      ${standings.map((r) => `<div class="card-r ${r.me ? 'meline' : ''}"><span class="no">${1 + standings.filter((x) => x.t < r.t).length}</span><span class="tp">${esc(r.name)}</span><span>${s.card.length}</span><span class="s">${r.t}</span><span>${fmtD(r.t - parT)}</span></div>`).join('')}</div>
+  const standings = vs ? [{ name: 'あなた', t: meT, pt: mePt, k: meK, me: true }, ...names.map((n, i) => ({ name: n, t: comT[i], pt: comPt[i], k: comK[i] }))].sort((a, b) => a.k - b.k || (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [];
+  $('res-body').innerHTML = `${vs ? `<div class="board-h">ROUND STANDINGS ・ ${ptsRule ? 'ptで勝負' : '打数で勝負'}</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>打</span><span>差</span><span>pt</span></div>
+      ${standings.map((r) => `<div class="card-r ${r.me ? 'meline' : ''}"><span class="no">${1 + standings.filter((x) => x.k < r.k).length}</span><span class="tp">${esc(r.name)}</span><span class="${ptsRule ? '' : 's'}">${r.t}</span><span>${fmtD(r.t - parT)}</span><span class="${ptsRule ? 's' : ''}">${r.pt}</span></div>`).join('')}</div>
       <div class="board-h" style="margin-top:16px">SCORECARD</div>` : ''}
     <div class="card round"><div class="card-h" ${grid}><span>H</span><span>ホール</span><span>PAR</span><span>${vs ? '自分' : '打'}</span>${vs ? lvs.map((lv, i) => `<span>${lvs.length > 1 ? 'ABCD'[i] : 'COM'}</span>`).join('') : '<span>差</span>'}</div>
     ${s.card.map((h, i) => {
@@ -590,13 +631,14 @@ function showRound() {
       return `<div class="card-r" ${grid}><span class="no">${i + 1}</span><span class="tp">${esc(h.start)} → ${esc(h.goal)}</span><span>${h.par ?? '–'}</span>
         <span class="d ${nm ? nm.cls : ''}">${h.done ? h.strokes : 'GU'}</span>${vs ? lvs.map((lv, j) => { const c = hc(h, j); return `<span>${c && c.done ? c.strokes : 'GU'}</span>`; }).join('') : `<span>${h.done ? toPar(h.strokes, h.par) : ''}</span>`}</div>`;
     }).join('')}
-    <div class="card-r total" ${grid}><span></span><span class="tp">TOTAL</span><span>${parT}</span><span class="s">${meT}</span>${vs ? comT.map((x) => `<span>${x}</span>`).join('') : `<span>${fmtD(d)}</span>`}</div></div>
+    <div class="card-r total" ${grid}><span></span><span class="tp">TOTAL</span><span>${parT}</span><span class="s">${meT}</span>${vs ? comT.map((x) => `<span>${x}</span>`).join('') : `<span>${fmtD(d)}</span>`}</div>
+    <div class="card-r total pt" ${grid}><span></span><span class="tp">PT</span><span></span><span class="s">${mePt}</span>${vs ? comPt.map((x) => `<span>${x}</span>`).join('') : '<span></span>'}</div></div>
     <p class="muted small">ギブアップしたホールは「パー+4」、パーがわからないホールはパー4で数えます${lvs.length > 1 ? `。${names.map((n, i) => `${'ABCD'[i]}＝${esc(n)}`).join('・')}` : ''}</p>`;
   const sq = (h) => { if (!h.done) return '⬛'; const c = scoreName(h.strokes, h.par).cls; return c === 'par' ? '🟩' : c === 'bogey' ? '🟨' : '🟥'; };
   setButtons([
-    { label: 'もう1ラウンド', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, holes: s.holes, base: nextTopic(s.base) }) },
-    ...(res === 'lose' ? [{ label: `リベンジ（同じ${s.holes}ホール・同じCOM）`, fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, holes: s.holes, base: s.base, fixed: s.card.map((h) => h.topic).filter(Boolean) }) }] : []),
-    { label: 'スコアをシェア', fn: () => shareResult(`⛳ ウィキゴルフ ${s.holes}ホール\n${meT}打（PAR ${parT}・${fmtD(d)}）\n${s.card.map(sq).join('')}\n${location.origin}${location.pathname}`) },
+    { label: 'もう1ラウンド', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, rule: s.rule, holes: s.holes, base: nextTopic(s.base) }) },
+    ...(res === 'lose' ? [{ label: `リベンジ（同じ${s.holes}ホール・同じCOM）`, fn: () => startSession({ mode: s.mode, coms: s.coms, auto: s.auto, rule: s.rule, holes: s.holes, base: s.base, fixed: s.card.map((h) => h.topic).filter(Boolean) }) }] : []),
+    { label: 'スコアをシェア', fn: () => shareResult(`⛳ ウィキゴルフ ${s.holes}ホール\n${meT}打（PAR ${parT}・${fmtD(d)}）・${mePt}pt\n${s.card.map(sq).join('')}\n${location.origin}${location.pathname}`) },
     { label: 'クラブハウスへ（ホーム）', cls: 'ghost', fn: () => { sess = null; clearProgress(); show('home'); } },
   ]);
 }

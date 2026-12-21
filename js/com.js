@@ -4,8 +4,8 @@
 //  2. 「ゴールにリンクしている記事」へのリンクがあればそこへ
 //  3. なければ、ゴールの記事に出てくる言葉や、なんでもつながる大きな記事（日本・アメリカ合衆国…）へ
 // つよいほど、先読み（候補の記事のリンクを調べる）をして、まちがいが少なくなる
-import * as wiki from './wiki.js?v=6';
-import { sleep, pick } from './util.js?v=6';
+import * as wiki from './wiki.js?v=7';
+import { sleep, pick } from './util.js?v=7';
 
 export const COM_LEVELS = {
   baby: { name: 'はじめて', icon: '🐤', see: 0.45, useBack: 0.15, look: 0, wait: [8000, 13000], maxHops: 12, desc: 'ゴールが見えても気づかないことが多い' },
@@ -61,10 +61,18 @@ export class Com {
   rush() { this.hurry = true; if (this.wake) this.wake(); }
 
   async wait(ms) {
+    // 早送りしても、タイムは本来考えるはずだった時間で数える（pt勝負が公平になるように）
+    const want = ms;
     if (this.hurry) ms = Math.min(ms, 350);
+    const t = Date.now();
     await Promise.race([sleep(ms), new Promise((ok) => { this.wake = ok; })]);
+    this.skipped = (this.skipped || 0) + Math.max(0, want - (Date.now() - t));
     this.wake = null;
   }
+  /** スタートからの時間（早送りでとばした分もふくむ） */
+  get elapsed() { return Date.now() - this.t0 + (this.skipped || 0); }
+  /** カップインまでのタイム */
+  get ms() { return this.done && this.times.length ? this.times[this.times.length - 1] : null; }
 
   async prepare() {
     try {
@@ -94,7 +102,7 @@ export class Com {
       try { landed = (await wiki.getPage(next, { strict: this.strict })).title; } catch { /* そのまま */ }
       this.strokes++;
       this.path.push(landed);
-      this.times.push(Date.now() - this.t0);
+      this.times.push(this.elapsed);
       if (landed === this.goal || this.aliases.has(next)) {
         this.path[this.path.length - 1] = this.goal;
         this.done = true;

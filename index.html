@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
   <div id="app">
@@ -74,6 +74,9 @@
             <option value="baby">全員 はじめて</option><option value="weak">全員 よわい</option><option value="normal">全員 ふつう</option><option value="strong">全員 つよい</option><option value="oni">全員 おに</option>
           </select>
         </div>
+        <h3 style="margin-top:14px">勝負のしかた</h3>
+        <div class="seg" id="com-rule"><button data-r="stroke">ふつう（打数）</button><button data-r="pts">タイム込み（pt）</button></div>
+        <p class="muted small" id="com-rule-d"></p>
         <label class="check"><input type="checkbox" id="com-auto"> 強さを自動で調整（勝つと1段強く、2回続けて負けると1段弱く）</label>
         <p class="muted small" id="com-desc"></p>
       </div>
@@ -285,6 +288,6 @@
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

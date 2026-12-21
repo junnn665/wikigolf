@@ -404,6 +404,8 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await A.click('[data-go="setup-com"]');
     await A.selectOption('#com-list select[data-st="0"]', 'hub');
     ok(JSON.parse(await A.evaluate(() => localStorage.getItem('wg_coms')))[0].st === 'hub', 'COMの性格を選べる');
+    await A.click('#com-rule [data-r="pts"]');
+    ok((await A.textContent('#com-rule-d')).includes('pt'), 'COM対戦でpt勝負を選べる');
     await A.click('#setup-topic [data-k="custom"]');
     await A.fill('#pk-s', '日本');
     await A.fill('#pk-g', 'サメ');
@@ -436,6 +438,8 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await A.click('.modal [data-a="close"]');
     for (const t of ['寿司', '魚', 'サメ']) { await A.waitForSelector(linkT(t)); await A.click(linkT(t)); }
     await A.waitForSelector('#result:not(.hidden)', { timeout: 60000 });
+    ok((await A.textContent('.res-head')).includes('ptで勝負'), `pt勝負の結果：${(await A.textContent('.res-sub')).slice(0, 60)}`);
+    ok(await A.locator('.res-row .ptb.main').count() >= 1, `結果にptが大きく出る：${await A.textContent('.res-row .ptb')}`);
     await A.click('#res-btns button:has-text("リプレイ")');
     await A.waitForSelector('.rp-list li', { timeout: 3000 });
     await p.waitForTimeout(1200);
