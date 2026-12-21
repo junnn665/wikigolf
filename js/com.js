@@ -35,7 +35,8 @@ const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華�
   'テレビ', 'アニメ', '漫画', '音楽', '映画', 'スポーツ', '宗教', '哲学', '数学', '物理学', '化学', '地理学', '人間', 'インターネット'];
 
 export class Com {
-  constructor({ start, goal, level = 'normal', style = 'balanced', strict = false, hazards = [], resume = null, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
+  constructor({ start, goal, level = 'normal', style = 'balanced', strict = false, hazards = [], resume = null, onMove = () => {}, onFinish = () => {}, rand = Math.random, t0 = null }) {
+    this.t0Fix = t0;
     Object.assign(this, { start: wiki.norm(start), goal: wiki.norm(goal), strict, onMove, onFinish, rand });
     this.hazards = new Set(hazards || []);
     const base = COM_LEVELS[level] || COM_LEVELS.normal;
@@ -89,7 +90,7 @@ export class Com {
     if (!this.back) await this.prepare();
     if (this.done || this.gaveUp) { if (!this.stopped) this.onFinish(this); return; }
     const [a, b] = this.lv.wait;
-    this.t0 = Date.now() - (this.times.length ? this.times[this.times.length - 1] : 0);
+    this.t0 = this.t0Fix != null ? this.t0Fix : Date.now() - (this.times.length ? this.times[this.times.length - 1] : 0);
     while (!this.stopped && !this.done) {
       this.think = this.strokes === 0 ? 'コースを下見中…' : '考え中…';
       if (this.strokes >= this.lv.maxHops) { this.gaveUp = true; break; }

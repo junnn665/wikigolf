@@ -17,6 +17,7 @@ import { LEVELS, GENRES } from './topics.js?v=9';
 import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=9';
 import * as wiki from './wiki.js?v=9';
 import * as social from './social.js?v=9';
+import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=9';
 import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=9';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
@@ -39,6 +40,8 @@ const MODES = [['stroke', 'ふつう'], ['pts', 'タイム込み'], ['hcp', 'ハ
 const HOLES = [1, 3, 9];
 
 /** 名前（マークつき） */
+const isCom = (p) => !!(p && p.com);
+const MAX_ROOM_COMS = 4;
 const pn = (p) => social.withMark((p && p.name) || '？', p && p.mark);
 const loadList = (k) => { const v = ls.json(k, []); return Array.isArray(v) ? v.filter((f) => f && typeof f.pid === 'string') : []; };
 const saveList = (k, v) => ls.setJson(k, v.slice(0, 50));
@@ -199,6 +202,7 @@ export class Online {
 
   async leave() {
     const code = this.code;
+    this.stopComs();
     this.stopPlay();
     if (this.unsub) { this.unsub(); this.unsub = null; }
     this.code = null; this.R = null; this.chat = [];
@@ -248,6 +252,7 @@ export class Online {
     }
     if (me.online === false) NET.update(`${KEY(this.code)}/players/${PID}`, { online: true }).catch(() => {});
     this.checkHost();
+    this.driveComs();
     this.onStamps(v.ev || {});
     const m = v.match;
     if (v.state === 'playing' && m && me.round === m.round && this.playRound !== m.round) this.beginPlay(m);
@@ -269,7 +274,7 @@ export class Online {
     const R = this.R;
     const host = (R.players || {})[R.host];
     if (host && host.online !== false) return;
-    const cands = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0));
+    const cands = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false && !isCom(p)).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0));
     if (cands.length && cands[0][0] === PID) {
       const old = R.host;
       NET.tx(`${KEY(this.code)}/host`, (cur) => (cur === old || cur == null ? PID : undefined)).catch(() => {});
@@ -299,12 +304,13 @@ export class Online {
     const playingRound = R.state === 'playing' && R.match ? R.match.round : null;
     $('lb-players').innerHTML = ps.map(([id, p]) => {
       const tags = [];
-      if (id === R.host) tags.push('ホスト');
+      if (isCom(p)) tags.push(`COM・${(COM_LEVELS[p.com] || COM_LEVELS.normal).name}`);
+      else if (id === R.host) tags.push('ホスト');
       else if (R.state !== 'playing' && p.ready) tags.push('準備OK');
       if (p.lv) tags.push(`Lv${p.lv}`);
       if (R.mode === 'hcp') tags.push(`HC ${fmtHcp(typeof p.hcp === 'number' ? p.hcp : null)}`);
       if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
-      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(pn(p))}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
+      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}${isCom(p) ? ' com' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(pn(p))}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
     }).join('');
     const host = this.isHost();
     const hostBox = $('lb-host');
@@ -320,6 +326,10 @@ export class Online {
           <p class="muted small" id="lb-mode-d"></p>
           <h3>ホール数</h3><div class="seg" id="lb-holes">${HOLES.map((h) => `<button data-h="${h}">${h}ホール</button>`).join('')}</div>
           <h3>制限時間</h3><div class="seg" id="lb-limit">${LIMITS.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</div>
+          <h3>COMも入れる <small>ホストの画面でCOMが打ちます</small></h3>
+          <div class="seg" id="lb-comlv">${COM_ORDER.map((k) => `<button data-v="${k}">${COM_LEVELS[k].name}</button>`).join('')}</div>
+          <button class="btn" id="lb-addcom" style="width:100%;margin-top:6px">＋ COMを入れる</button>
+          <p class="muted small" id="lb-com-d"></p>
           <label class="check"><input type="checkbox" id="lb-showcur"> 相手がいま見ている記事を表示する</label>
           <button class="btn" id="lb-mkvote" style="width:100%;margin-top:12px">お題の候補を3つ出して、みんなで投票</button>`;
         $('lb-mkvote').onclick = () => { sfx.click(); this.makeVote(); };
@@ -333,6 +343,8 @@ export class Online {
         $('lb-mode').onclick = (e) => { const b = e.target.closest('button[data-m]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { mode: b.dataset.m }).catch(() => {}); };
         $('lb-holes').onclick = (e) => { const b = e.target.closest('button[data-h]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { holes: +b.dataset.h, series: null }).catch(() => {}); };
         $('lb-limit').onclick = (e) => { const b = e.target.closest('button[data-s]'); if (!b) return; sfx.click(); NET.update(KEY(this.code), { limit: +b.dataset.s }).catch(() => {}); };
+        $('lb-comlv').onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; sfx.click(); ls.set('wg_roomcomlv', b.dataset.v); this.renderLobby(); };
+        $('lb-addcom').onclick = () => { sfx.click(); this.addRoomCom(); };
         $('lb-showcur').onchange = (e) => NET.update(KEY(this.code), { showCur: e.target.checked }).catch(() => {});
       }
       $('lb-limit').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.s === lim));
@@ -341,6 +353,11 @@ export class Online {
       $('lb-holes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.h === (R.holes || 1)));
       $('lb-mode-d').textContent = { stroke: '少ない打数で勝ち（同じ打数なら早い方）', pts: '打数とタイムの「査定ポイント」で勝負。遠回りでも速ければ逆転できる', hcp: 'ハンディキャップ（スコアカードで計算）を引いた「ネット」で勝負。初心者も上級者も互角に', team: '入った順に2人1組。1つのボールを交互に打つフォアサム方式' }[mode];
       $('lb-showcur').checked = R.showCur !== false;
+      const clv = COM_LEVELS[ls.get('wg_roomcomlv')] ? ls.get('wg_roomcomlv') : 'normal';
+      $('lb-comlv').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === clv));
+      const nCom = ps.filter(([, p]) => isCom(p)).length;
+      $('lb-addcom').disabled = nCom >= MAX_ROOM_COMS || ps.length >= MAX_PLAYERS;
+      $('lb-com-d').textContent = `${COM_LEVELS[clv].name}：${COM_LEVELS[clv].desc}。${nCom ? `いま${nCom}人（最大${MAX_ROOM_COMS}人）。名前をタップで外せます` : `最大${MAX_ROOM_COMS}人まで`}${mode === 'team' ? '。チーム戦ではCOMはお休みです' : ''}`;
     } else {
       this.pickerOn = false;
       const t = R.topic || {};
@@ -359,7 +376,7 @@ export class Online {
     ready.classList.toggle('hidden', host || R.state === 'playing');
     ready.classList.toggle('on', !!meP.ready);
     ready.textContent = meP.ready ? '準備OK！（取り消す）' : '準備OK';
-    const guests = ps.filter(([id, p]) => id !== R.host && p.online !== false);
+    const guests = ps.filter(([id, p]) => id !== R.host && p.online !== false && !isCom(p));
     const readyN = guests.filter(([, p]) => p.ready).length;
     if (host && guests.length && readyN === guests.length && R.state !== 'playing') {
       if (!this.allReadyToast) { this.allReadyToast = true; sfx.ping(); toast('みんな準備OK！ ティーオフしよう'); }
@@ -437,7 +454,7 @@ export class Online {
       const startAt = NET.now() + 7000;
       const lim = R.limit == null ? 300 : R.limit;
       const mode = R.mode || 'stroke';
-      const active = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0)).map(([id]) => id);
+      const active = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false && !(mode === 'team' && isCom(p))).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0)).map(([id]) => id);
       const match = {
         round, start: t.start, goal: t.goal, strict: !!t.strict, par: prep.par, exact: prep.exact, crowd: social.crowdText(stats) || null, crowdPar: cp != null, route: prep.route || null,
         hazards: prep.hazards, clubs: t.clubs !== false, startAt, limitAt: lim ? startAt + lim * 1000 : null, mode, hole: series.hole, holes: series.holes, series: series.id,
@@ -878,6 +895,14 @@ export class Online {
       social.award(ids);
       if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
     }
+    if (this.isHost()) {
+      // COMのスコアカードはホストが書く
+      for (const r of rows) {
+        if (!isCom((R.players || {})[r.id])) continue;
+        const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null;
+        NET.set(`${KEY(this.code)}/players/${r.id}/card/r${m.round}`, { s: r.strokes, d: !!r.done, p: par, pt: rt ? rt.pts : 0 }).catch(() => {});
+      }
+    }
     const nm = mine && mine.done ? scoreName(mine.strokes, par) : null;
     const title = !mine ? '結果発表' : res === 'win' ? '優勝！' : res === 'draw' ? '同率1位' : res === 'lose' ? `${mine.rank ? `${mine.rank}位` : 'カップインならず'}` : nm ? nm.ja : 'カップインならず';
     const en = !mine ? 'RESULT' : res === 'win' ? 'CHAMPION' : res === 'draw' ? 'TIE' : nm ? nm.en : 'NO RETURN';
@@ -927,10 +952,81 @@ export class Online {
       <tbody>${people.map((p) => `<tr class="${p.me ? 'me' : ''}"><td>${esc(p.name)}</td>${rounds.map((r) => `<td>${cell(p.id, r)}</td>`).join('')}<td><b>${ptsMode ? `${p.t.pt}pt` : p.t.sum}</b></td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  // ---------- 部屋のCOM（ホストの画面で動かす） ----------
+  addRoomCom() {
+    const R = this.R;
+    if (!this.isHost() || !R) return;
+    const ps = Object.values(R.players || {});
+    const coms = ps.filter(isCom);
+    if (coms.length >= MAX_ROOM_COMS || ps.length >= MAX_PLAYERS) { toast('これ以上は入れられません'); return; }
+    const lv = COM_LEVELS[ls.get('wg_roomcomlv')] ? ls.get('wg_roomcomlv') : 'normal';
+    const used = new Set(coms.map((p) => p.cl));
+    const cl = 'ABCDEFGH'.split('').find((c) => !used.has(c)) || 'X';
+    const id = `com-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    NET.set(`${KEY(this.code)}/players/${id}`, {
+      name: `COM ${cl}（${COM_LEVELS[lv].name}）`, com: lv, cl, mark: COM_LEVELS[lv].icon, joined: NET.now(), online: true, round: -1, strokes: 0, hcp: 0,
+    }).then(() => toast(`COM ${cl}（${COM_LEVELS[lv].name}）が入りました`)).catch((e) => toast(netError(e)));
+  }
+
+  /** ホストなら、対戦中のCOMを動かす（ホストが替わったら新しいホストが続きから） */
+  driveComs() {
+    const R = this.R;
+    const m = R && R.match;
+    if (!this.isHost() || !m || R.state !== 'playing') { this.stopComs(); return; }
+    this.comRun = this.comRun || {};
+    for (const [k, c] of Object.entries(this.comRun)) if (c.round !== m.round) { c.stop(); delete this.comRun[k]; }
+    const fs = this.fighters();
+    for (const p of fs) {
+      if (!isCom(p) || p.done || p.gaveUp || this.comRun[p.id]) continue;
+      const base = `${KEY(this.code)}/players/${p.id}`;
+      const lim = m.limitAt ? m.limitAt - m.startAt : 0;
+      const write = (c, fin) => {
+        const timeUp = !!(lim && c.elapsed > lim && !c.done);
+        if (timeUp) c.stop();
+        const upd = { strokes: c.strokes, cur: c.cur, path: c.path.slice(-60), times: c.times.slice(-60).map((x) => Math.round(x)), clubs: {} };
+        if (fin || c.done || timeUp) Object.assign(upd, { done: c.done, gaveUp: !c.done, timeUp, ms: c.done ? Math.round(c.ms) : null });
+        NET.update(base, upd).catch(() => {});
+      };
+      const c = new Com({
+        start: m.start, goal: m.goal, level: p.com, strict: m.strict, hazards: m.hazards || [],
+        resume: (p.strokes || 0) > 0 ? { path: p.path, strokes: p.strokes, times: p.times } : null,
+        t0: Date.now() - Math.max(0, NET.now() - m.startAt),
+        onMove: (x) => write(x, false),
+        onFinish: (x) => write(x, true),
+      });
+      c.round = m.round;
+      this.comRun[p.id] = c;
+      const wait = Math.max(0, m.startAt - NET.now());
+      setTimeout(() => {
+        if (this.comRun && this.comRun[p.id] === c && !c.stopped) {
+          c.t0Fix = Date.now() - Math.max(0, NET.now() - m.startAt);
+          c.run();
+        }
+      }, wait);
+    }
+    // 人がみんな終わったら、COMは早送り
+    const humans = fs.filter((p) => !isCom(p) && !this.isAway(p));
+    const mine = this.play && (this.play.done || this.play.gaveUp);
+    if (humans.length && humans.every((p) => (p.id === PID ? mine || p.done || p.gaveUp : p.done || p.gaveUp))) {
+      for (const c of Object.values(this.comRun)) c.rush();
+    }
+  }
+
+  stopComs() {
+    for (const c of Object.values(this.comRun || {})) c.stop();
+    this.comRun = {};
+  }
+
   // ---------- 待合室：プレイヤーのメニュー（フレンド・ホストを渡す・退出させる）（#8） ----------
   playerMenu(pid) {
     const p = (this.R.players || {})[pid];
     if (!p) return;
+    if (isCom(p)) {
+      if (!this.isHost()) { toast(`${p.name}：${(COM_LEVELS[p.com] || COM_LEVELS.normal).desc}`); return; }
+      if (this.R.state === 'playing' && p.round === (this.R.match || {}).round) { toast('対戦中のCOMは外せません'); return; }
+      if (confirm(`${p.name} を外しますか？`)) NET.update(KEY(this.code), { [`players/${pid}`]: null }).catch(() => {});
+      return;
+    }
     const host = this.isHost();
     const fr = this.isFriend(pid);
     const m = openModal(`<h2>${esc(p.name)}${p.lv ? `<small>Lv${p.lv} ${esc(social.levelTitle(p.lv))}</small>` : ''}</h2>
@@ -999,7 +1095,7 @@ export class Online {
     const n = this.voteCounts();
     const mine = (V.v || {})[PID];
     const voters = Object.keys(V.v || {}).filter((id) => (this.R.players || {})[id]).length;
-    const all = Object.values(this.R.players || {}).filter((p) => p && p.online !== false).length;
+    const all = Object.values(this.R.players || {}).filter((p) => p && p.online !== false && !isCom(p)).length;
     box.classList.remove('hidden');
     box.innerHTML = `<h3>お題の投票 <small>${voters} / ${all}人が投票</small></h3>
       <div class="votes">${(V.c || []).map((c, i) => `<button class="vote ${mine === i ? 'on' : ''}" data-vi="${i}"><span><span class="k">TEE</span>${esc(c.start)}</span><span><span class="k pin">PIN</span>${esc(c.goal)}</span><b>${n[i]}票</b></button>`).join('')}</div>
@@ -1246,7 +1342,7 @@ export class Online {
 
   rememberOpponents() {
     const ps = (this.R && this.R.players) || {};
-    const ids = Object.keys(ps).filter((id) => id !== PID);
+    const ids = Object.keys(ps).filter((id) => id !== PID && !isCom(ps[id]));
     if (!ids.length) return;
     const list = loadList('wg_recent').filter((r) => !ids.includes(r.pid));
     for (const id of ids) list.unshift({ pid: id, name: String(ps[id].name || '？').slice(0, 10), t: Date.now() });

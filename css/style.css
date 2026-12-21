@@ -622,3 +622,4 @@ body[data-fs="2"] .lb { font-size: 15px; }
 .lk-flag { font-size: 22px; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
 .lk-mark { font-size: 22px; line-height: 1; }
 .lk-preview { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px; background: #0c2f20; color: var(--ink); border-radius: 8px; margin-bottom: 6px; }
+#lb-players li.com { background: rgba(120, 200, 255, 0.08); }

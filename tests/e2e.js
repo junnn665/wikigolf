@@ -242,6 +242,60 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
     await ctx.close();
   }
+  // ---------- 対人戦にCOMを混ぜる ----------
+  {
+    const ctx = await b.newContext({ viewport: { width: 800, height: 820 } });
+    await setup(ctx);
+    const p = await ctx.newPage();
+    const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(`${BASE}/tests/online.html`);
+    await p.waitForTimeout(800);
+    const A = p.frame({ url: /pid=alice/ });
+    const B = p.frame({ url: /pid=bob/ });
+    await A.click('[data-go="online"]');
+    await A.fill('#mp-name', 'アリス');
+    await A.click('#mp-create');
+    await A.waitForSelector('#lobby:not(.hidden)');
+    const code = (await A.textContent('#lb-tiles')).trim();
+    await B.click('[data-go="online"]');
+    await B.fill('#mp-name', 'ボブ');
+    await B.fill('#mp-code', code);
+    await B.click('#mp-join');
+    await B.waitForSelector('#lobby:not(.hidden)');
+    await A.click('#lb-comlv [data-v="oni"]');
+    await A.click('#lb-addcom');
+    await A.click('#lb-comlv [data-v="baby"]');
+    await A.click('#lb-addcom');
+    await B.waitForFunction(() => document.querySelectorAll('#lb-players li.com').length === 2, null, { timeout: 4000 });
+    const lp = await B.textContent('#lb-players');
+    ok(lp.includes('COM A（おに）') && lp.includes('COM B（はじめて）'), `待合室にCOMが入る：${lp.replace(/\s+/g, ' ').slice(0, 90)}`);
+    await B.click('#lb-players li.com');
+    ok(await B.locator('#lb-players li.com').count() === 2, 'ゲストはCOMを外せない');
+    await A.evaluate(() => { window.confirm = () => true; });
+    await A.click('#lb-players li.com:has-text("はじめて")');
+    await A.waitForFunction(() => document.querySelectorAll('#lb-players li.com').length === 1, null, { timeout: 3000 });
+    ok(true, 'ホストはCOMを外せる');
+    ok(!(await A.textContent('#lb-msg')).includes('準備OK 0/2'), `COMは準備OKに数えない：${await A.textContent('#lb-msg')}`);
+    await A.click('#lb-picker [data-k="custom"]');
+    await A.fill('#pk-s', '日本');
+    await A.fill('#pk-g', 'パン');
+    await B.waitForFunction(() => document.getElementById('lb-guest').textContent.includes('パン'), null, { timeout: 4000 });
+    await A.click('#lb-start');
+    await B.waitForSelector('#play:not(.hidden)', { timeout: 10000 });
+    await B.waitForFunction(() => document.getElementById('pl-rivals').textContent.includes('COM A'), null, { timeout: 4000 });
+    ok(true, 'プレイ中のリーダーボードにCOM');
+    await A.waitForSelector('#play:not(.hidden)', { timeout: 10000 });
+    for (const X of [A, B]) {
+      await X.click('[data-play="giveup"]');
+      await X.click('.modal [data-a="yes"]');
+    }
+    await B.waitForSelector('#result:not(.hidden)', { timeout: 30000 });
+    const rows = await B.$$eval('.res-row', (rs) => rs.map((r) => r.textContent.replace(/\s+/g, ' ')));
+    ok(rows.length === 3 && rows[0].includes('COM A'), `人が終わるとCOMは早送りしてカップイン：${rows[0].slice(0, 60)}`);
+    ok((await B.textContent('.res-title')).includes('カップインならず'), 'COMに負ける');
+    ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
+    await ctx.close();
+  }
   // ---------- 新機能：コース作り・OB・クラブ・振り返り・再開・ラウンド・図鑑・チーム戦・観戦 ----------
   {
     const ctx = await b.newContext({ viewport: { width: 1200, height: 820 } });
