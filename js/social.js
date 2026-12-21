@@ -154,6 +154,8 @@ export const BADGES = [
   ['round18', '18ホール完走', '18ホールのラウンドを回りきる'],
   ['underround', 'アンダーパー', 'ラウンドの合計をパーより少なく'],
   ['comstrong', 'COMキラー', 'つよいCOMに勝つ'],
+  ['comoni', 'おに退治', 'おにのCOMに勝つ'],
+  ['comrumble', 'COM総なめ', '3人以上のCOMと対戦して優勝'],
   ['champion', 'チャンピオン', 'フレンド対戦で優勝'],
   ['team', 'ナイスペア', 'チーム戦で勝つ'],
   ['ghost', 'ゴーストバスター', 'ゴーストより少ない打数でカップイン'],
@@ -181,7 +183,7 @@ export function award(ids) {
 }
 
 /** 1ホールが終わったときのバッジ判定 */
-export function holeBadges({ st, par, exact, hazards, clubs, mode, res, comLevel, ghostStrokes, genre }) {
+export function holeBadges({ st, par, exact, hazards, clubs, mode, res, comLevel, coms = comLevel ? [comLevel] : [], beaten = 0, ghostStrokes, genre }) {
   const ids = [];
   const recs = ls.json('wg_records', []);
   if (st.done) {
@@ -204,7 +206,11 @@ export function holeBadges({ st, par, exact, hazards, clubs, mode, res, comLevel
       if (g.size >= 8) ids.push('genres');
     }
   }
-  if (mode === 'com' && res === 'win' && comLevel === 'strong') ids.push('comstrong');
+  if (mode === 'com' && res === 'win') {
+    if (coms.some((l) => l === 'strong' || l === 'oni')) ids.push('comstrong');
+    if (coms.includes('oni')) ids.push('comoni');
+    if (beaten >= 3) ids.push('comrumble');
+  }
   if (mode === 'daily') {
     const n = Object.keys(ls.json('wg_daily', {})).length;
     if (n >= 3) ids.push('daily3');

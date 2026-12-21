@@ -130,7 +130,7 @@ body[data-screen="play"] #app { padding: 0; display: flex; flex-direction: colum
 .board { background: #102f22; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .board-h { font-family: var(--num); font-size: 10px; letter-spacing: .22em; color: var(--muted); margin-bottom: 5px; }
 #pl-rivals { display: flex; flex-direction: column; gap: 3px; max-height: 104px; overflow-y: auto; }
-.lb { display: grid; grid-template-columns: 26px 1fr 46px 34px; align-items: center; gap: 6px; font-size: 13px; padding: 4px 8px; border-radius: 4px; background: var(--panel-2); }
+.lb { display: grid; grid-template-columns: 26px 1fr 46px 46px; align-items: center; gap: 6px; font-size: 13px; padding: 4px 8px; border-radius: 4px; background: var(--panel-2); }
 .lb.me { background: transparent; outline: 1px solid var(--gold); outline-offset: -1px; }
 .lb .pos { font-family: var(--num); color: var(--gold); }
 .lb .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -204,13 +204,36 @@ body[data-screen="play"] #app { padding: 0; display: flex; flex-direction: colum
 .ci-ja span { font-family: var(--num); font-weight: 500; color: var(--muted); margin-left: 12px; letter-spacing: .06em; }
 @keyframes slide { from { transform: translateX(-40px); opacity: 0; } }
 
-.stamp-pop { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; }
-.stamp { background: var(--bg-d); color: var(--ink); border: 1px solid var(--gold); border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); padding: 6px 12px; font-size: 22px; font-weight: 800; animation: pop .3s, fade 2.6s forwards; display: flex; flex-direction: column; align-items: center; }
+.stamp-pop { position: fixed; bottom: calc(86px + env(safe-area-inset-bottom)); right: 10px; z-index: 60; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; max-width: min(78vw, 340px); }
+.stamp { background: var(--bg-d); color: var(--ink); border: 1px solid var(--gold); border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); padding: 6px 12px; font-size: 22px; font-weight: 800; animation: pop .3s, fade var(--life, 2.6s) forwards; display: flex; flex-direction: column; align-items: center; }
+.stamp.long { font-size: 15px; font-weight: 700; align-items: flex-start; text-align: left; line-height: 1.4; word-break: break-all; }
 .stamp small { font-size: 10px; color: var(--muted); }
 @keyframes pop { from { transform: scale(.4); } }
 @keyframes fade { 85% { opacity: 1; } 100% { opacity: 0; } }
 .stamps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .stamps .btn { font-size: 18px; padding: 12px 4px; background: #fff; color: var(--paper-ink); border-color: #e3ddcc; }
+.stamps.mine .btn { font-size: 13px; padding: 10px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal h3 { font-size: 13px; margin: 14px 0 6px; color: var(--paper-muted); }
+.st-free { margin-bottom: 4px; }
+.st-free .btn { flex: 0 0 72px; }
+
+/* COMの人数とつよさ */
+.com-list { display: flex; flex-direction: column; gap: 8px; }
+.com-row { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px; align-items: center; }
+.com-row .com-nm { font-family: var(--num); font-size: 13px; color: var(--gold); letter-spacing: .06em; }
+.com-row .seg button { font-size: 12px; padding: 8px 2px; min-height: 36px; }
+.com-row .com-del { width: 36px; height: 36px; font-size: 14px; }
+.com-tools { margin-top: 10px; }
+.com-tools .btn { flex: 1; }
+.com-tools select.inp { flex: 1; font-size: 14px; padding: 8px 10px; min-height: 36px; }
+#com-desc { margin-top: 8px; }
+
+/* 途中経過 */
+#pl-board { cursor: pointer; }
+.board-h .bh-sub { margin-left: 8px; letter-spacing: .04em; font-family: inherit; opacity: .85; }
+.card.stand .card-r .tp small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wait-list .wpos { font-style: normal; font-family: var(--num); color: #8a6a10; display: inline-block; min-width: 28px; }
+.wait-list li.me { font-weight: 700; }
 
 /* カウントダウン */
 .countdown { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--num); font-size: 120px; font-weight: 700; letter-spacing: .06em; color: var(--gold); background: rgba(7, 29, 20, .92); z-index: 40; }

@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
   <div id="app">
@@ -40,7 +40,7 @@
       </div>
       <div class="menu">
         <button class="btn big resume hidden" id="resume"></button>
-        <button class="btn big primary" data-go="setup-com"><span class="bt">COM と対戦</span><small>3段階の強さのCOM・1/9/18ホール</small></button>
+        <button class="btn big primary" data-go="setup-com"><span class="bt">COM と対戦</span><small>COMは最大4人・強さ5段階・1/9/18ホール</small></button>
         <button class="btn big friend" data-go="online"><span class="bt">フレンド対戦</span><small>部屋番号・招待リンクで最大8人</small></button>
         <button class="btn big" data-go="setup-solo"><span class="bt">ひとりで練習</span><small>好きなお題でじっくり</small></button>
         <button class="btn big daily" data-go="daily"><span class="bt">今日のホール</span><small id="daily-sub"></small></button>
@@ -64,10 +64,16 @@
     <section class="screen hidden" id="setup">
       <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2 id="setup-title">COM と対戦</h2></header>
       <div class="panel" id="setup-com">
-        <h3>COMのつよさ</h3>
-        <div class="seg" id="com-seg">
-          <button data-v="weak">よわい</button><button data-v="normal" class="on">ふつう</button><button data-v="strong">つよい</button>
+        <h3>対戦するCOM <small class="muted">（最大4人・1人ずつ強さを選べます）</small></h3>
+        <div class="com-list" id="com-list"></div>
+        <div class="row com-tools">
+          <button class="btn small" id="com-add">＋ COMを追加</button>
+          <select class="inp small" id="com-all" aria-label="全員の強さをそろえる">
+            <option value="">全員そろえる…</option>
+            <option value="baby">全員 はじめて</option><option value="weak">全員 よわい</option><option value="normal">全員 ふつう</option><option value="strong">全員 つよい</option><option value="oni">全員 おに</option>
+          </select>
         </div>
+        <p class="muted small" id="com-desc"></p>
       </div>
       <div class="panel">
         <h3>ホール数</h3>
@@ -90,13 +96,12 @@
         <div class="stroke"><small>STROKE</small><b id="pl-strokes">0</b></div>
       </header>
       <div class="hz hidden" id="pl-hz"></div>
-      <div class="board hidden" id="pl-board"><div class="board-h">LEADERBOARD</div><div id="pl-rivals"></div></div>
+      <div class="board hidden" id="pl-board" data-play="standings"><div class="board-h" id="pl-board-h">LEADERBOARD</div><div id="pl-rivals"></div></div>
       <div class="crumbs" id="pl-crumbs" data-play="route"></div>
       <div class="art-wrap">
         <h2 class="art-title"><span id="pl-title"></span><small id="pl-from"></small></h2>
         <div class="article" id="article"></div>
         <div class="loading hidden" id="pl-loading"><div class="ball"></div></div>
-        <div class="stamp-pop" id="stamp-pop"></div>
       </div>
       <footer class="controls">
         <button class="btn" id="pl-back" data-play="back">戻る<small>+1打</small></button>
@@ -158,6 +163,8 @@
           <li>「部屋を作る」と4ケタの部屋番号・招待リンク・QRコードが出ます</li>
           <li>みんな同じお題で同時にスタート。相手が今何打でどの記事にいるかが見えます</li>
           <li>全員がゴールかギブアップするか、時間切れで結果発表</li>
+          <li>プレイ中は上のリーダーボードで<b>途中の順位と点数</b>が見られます。タップすると詳しい順位表（ラウンドの合計つき）</li>
+          <li><b>スタンプ</b>はプレイ中も待合室でも送れます。言葉を自由に入れて送ることもできます</li>
           <li>対戦した相手はフレンドに登録できて、次からは招待を送れます</li>
           <li><b>ハンデ戦</b>：ハンディキャップを引いた「ネット」で順位を決めます</li>
           <li><b>チーム戦（フォアサム）</b>：2人1組で1つのボールを交互に打ちます</li>
@@ -240,11 +247,13 @@
         <button class="btn" id="lb-share">招待リンク</button>
         <button class="btn line" id="lb-line">LINEで送る</button>
         <button class="btn" id="lb-invite">フレンドを招待</button>
+        <button class="btn" id="lb-stamp">スタンプ</button>
       </div>
       <div class="panel">
         <h3>参加者</h3>
         <ul class="players" id="lb-players"></ul>
       </div>
+      <div class="panel hidden" id="lb-stand"></div>
       <div class="panel" id="lb-host"></div>
       <div class="panel" id="lb-guest"></div>
       <p class="msg info" id="lb-msg"></p>
@@ -256,8 +265,9 @@
   <div class="intro hidden" id="intro"></div>
   <div class="countdown hidden" id="countdown"></div>
   <div class="toast" id="toast"></div>
+  <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=3"></script>
+  <script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

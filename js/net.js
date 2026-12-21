@@ -7,9 +7,10 @@
 //    limit: 秒（0 なら時間制限なし）, showCur: 相手のいる記事を見せるか
 //    match: { round, start, goal, strict, startAt, limitAt }   … いまの回のお題（正式タイトル）
 //    players/<pid>: name, joined, online, round, strokes, cur, path, done, gaveUp, timeUp, ms
-//    ev/<id>: { from, name, s, t }   … スタンプ
+//    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
+//    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep } from './util.js';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js';
 import { Play } from './play.js';
 import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
 import { LEVELS, GENRES } from './topics.js';
@@ -24,7 +25,13 @@ const PRESENCE = 'rooms/wgolf-presence';
 const INVITES = 'rooms/wgolf-invites';
 const INVITE_TTL = 10 * 60 * 1000;
 const ONLINE_TTL = 3 * 60 * 1000;
-const STAMPS = ['👍', '😂', '😱', '🔥', '🙏', 'ナイス！', 'うわー', '近い！', '迷子…'];
+const STAMPS = ['👍', '😂', '😱', '🔥', '🙏', 'ナイス！', 'うわー', '近い！', '迷子…', 'よろしく！', 'もう1回！', 'GG'];
+const STAMP_MAX = 30;
+const MODE_LABEL = { stroke: '打数', pts: 'タイム込み', hcp: 'ハンデ戦', team: 'チーム戦' };
+/** 1ホールの打数（ギブアップ・時間切れはパー+4） */
+const holeScore = (c) => (c.d ? c.s : (c.p == null ? 4 : c.p) + 4);
+const fmtD = (d) => (d === 0 ? 'E' : d > 0 ? `+${d}` : `−${-d}`);
+const fmtNet = (n) => (n == null ? '' : n === 0 ? 'E' : `${n > 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}`);
 const LIMITS = [[180, '3分'], [300, '5分'], [600, '10分'], [0, 'なし']];
 const MAX_PLAYERS = 8;
 const AWAY_MS = 45000;
@@ -91,6 +98,7 @@ export class Online {
     $('lb-invite').addEventListener('click', () => { sfx.click(); this.openFriends(); });
     $('lb-start').addEventListener('click', () => { sfx.click(); this.startRound(); });
     $('pl-stamp').addEventListener('click', () => { sfx.click(); this.openStamps(); });
+    $('lb-stamp').addEventListener('click', () => { sfx.click(); this.openStamps(); });
     $('lb-players').addEventListener('click', (e) => {
       const li = e.target.closest('li[data-pid]');
       if (!li || li.dataset.pid === PID || !this.R) return;
@@ -207,6 +215,7 @@ export class Online {
       if (m.mode === 'team') this.syncTeam();
       this.play.renderRivals();
       this.renderWait();
+      this.renderStand();
       if (this.allFinished() || (v.state === 'result')) this.showResults();
       else if (this.isHost()) this.hostCheckTime();
     } else if (v.state === 'result' && m && me.round === m.round && this.resultRound !== m.round && this.playRound === m.round) {
@@ -297,6 +306,7 @@ export class Online {
         <p class="muted center">${modeName ? `${modeName}・` : ''}${(R.holes || 1) > 1 ? `${R.holes}ホール・` : ''}制限時間 ${esc((LIMITS.find(([s]) => s === lim) || [0, 'なし'])[1])}${t.strict ? '・きびしいルール' : ''}${t.hazards ? '・OBあり' : ''}${t.clubs === false ? '・クラブなし' : ''}${R.showCur === false ? '・相手の記事はかくす' : ''}</p>
         ${R.series && R.series.hole < R.series.holes ? `<p class="center"><b>HOLE ${R.series.hole} / ${R.series.holes} 終了</b>・次のホールを待っています</p>` : ''}`;
     }
+    this.renderLobbyStand();
     const start = $('lb-start');
     const n = ps.filter(([, p]) => p.online !== false).length;
     if (R.state === 'playing') {
@@ -448,15 +458,31 @@ export class Online {
             const T = this.teamState(tid) || {};
             if (lastSeen[tid] !== T.strokes) { lastSeen[tid] = T.strokes; pulses[tid] = Date.now(); }
             const cur = (T.path || [m.start])[(T.path || [m.start]).length - 1];
-            return { name: this.teamName(m, tid), strokes: T.strokes || 0, cur: showCur ? cur : '？？？', done: T.done, gaveUp: T.gaveUp, pulse: Date.now() - (pulses[tid] || 0) < 900 };
+            return { id: tid, pid: (m.order[tid] || [])[0], name: this.teamName(m, tid), strokes: T.strokes || 0, cur: showCur ? cur : '？？？', done: T.done, gaveUp: T.gaveUp, ms: T.ms, pulse: Date.now() - (pulses[tid] || 0) < 900 };
           });
         }
         return this.fighters().filter((p) => p.id !== PID).map((p) => {
           if (lastSeen[p.id] !== p.strokes) { lastSeen[p.id] = p.strokes; pulses[p.id] = Date.now(); }
           const away = p.online === false && !p.done && !p.gaveUp;
-          return { name: away ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
+          return { id: p.id, name: away ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, ms: p.ms, hcp: typeof p.hcp === 'number' ? p.hcp : 0, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
         });
       },
+      // 途中経過：モードに合わせた順位と点数
+      rankRows: (rows, play) => {
+        const me = rows.find((r) => r.me);
+        if (me) {
+          me.id = team ? team.tid : PID;
+          me.pid = team ? (m.order[team.tid] || [])[0] : PID;
+          me.ms = play.done ? play.elapsed : null;
+          const mp = this.me();
+          me.hcp = mp && typeof mp.hcp === 'number' ? mp.hcp : 0;
+        }
+        const out = this.rankLive(m, rows);
+        const multi = (m.holes || 1) > 1;
+        const lab = MODE_LABEL[m.mode || 'stroke'];
+        return { rows: out, head: `LEADERBOARD<span class="bh-sub">${multi ? `HOLE ${m.hole}/${m.holes} ・ 右は合計` : esc(lab)} ・ タップで順位表</span>` };
+      },
+      onStandings: () => this.openStand(),
       canShoot: team ? () => {
         const T = this.teamState(team.tid);
         const mate = team.mate && (this.R.players || {})[team.mate];
@@ -516,6 +542,7 @@ export class Online {
   stopPlay(keepRound = false) {
     if (this.play) { this.play.destroy(); this.play = null; }
     if (this.waitModal) { this.waitModal.close(); this.waitModal = null; }
+    if (this.standModal) { this.standModal.close(); this.standModal = null; }
     if (!keepRound) this.playRound = -1;
   }
 
@@ -549,7 +576,7 @@ export class Online {
   openWait(st) {
     if (this.waitModal) this.waitModal.close();
     this.waitModal = openModal(`<h2>${st.done ? `CUP IN ・ ${st.strokes}打` : st.timeUp ? '時間切れ' : 'ギブアップ'}</h2>
-      <p class="center muted">みんなのプレイが終わるのを待っています…</p><ul class="wait-list" id="wait-list"></ul>
+      <p class="center muted">みんなのプレイが終わるのを待っています…（途中経過）</p><ul class="wait-list" id="wait-list"></ul>
       <div class="btns"><button class="btn ghost" data-a="close">記事を見ながら待つ</button></div>`);
     this.waitModal.el.querySelector('[data-a=close]').onclick = () => { this.waitModal.close(); this.waitModal = null; };
     this.renderWait();
@@ -558,30 +585,153 @@ export class Online {
   renderWait() {
     const el = document.getElementById('wait-list');
     if (!el) return;
-    el.innerHTML = this.fighters().map((p) => `<li class="${p.done ? 'done' : ''}">${esc(p.name)}${p.id === PID ? '（あなた）' : ''}<b>${p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : p.online === false ? '通信切れ（待っています）' : `${p.strokes || 0}打 プレイ中…`}</b></li>`).join('');
+    const m = this.R && this.R.match;
+    if (!m) return;
+    el.innerHTML = this.rankLive(m, this.liveRows(m)).map((r) => `<li class="${r.done ? 'done' : ''} ${r.me ? 'me' : ''}"><span><i class="wpos">${esc(r.pos)}</i>${esc(r.name)}${r.me ? '（あなた）' : ''}</span><b>${r.done ? `CUP IN ${r.strokes}打${m.mode === 'pts' ? `・${r.pts}pt` : ''}` : r.gaveUp ? 'ギブアップ' : r.away ? '通信切れ（待っています）' : `${r.strokes}打 プレイ中…`}</b></li>`).join('');
   }
 
   /** ラウンドの合計（ギブアップはパー+4） */
   seriesTotals(m, rows) {
-    const R = this.R;
-    const out = {};
-    const holeScore = (c) => (c.d ? c.s : (c.p == null ? 4 : c.p) + 4);
-    for (const [id, p] of Object.entries(R.players || {})) {
-      let sum = 0; let parSum = 0; let n = 0;
-      for (let r = m.series; r < m.round; r++) {
-        const c = p.card && p.card[`r${r}`];
-        if (!c) continue;
-        sum += holeScore(c); parSum += c.p == null ? 4 : c.p; n++;
-      }
-      out[id] = { sum, parSum, n };
-    }
+    const out = this.cardTotals(m.series, m.round - 1);
     for (const r of rows) for (const id of r.ids) {
-      if (!out[id]) out[id] = { sum: 0, parSum: 0, n: 0 };
+      if (!out[id]) out[id] = { sum: 0, parSum: 0, pt: 0, n: 0 };
       out[id].sum += holeScore({ d: r.done, s: r.strokes, p: m.par });
       out[id].parSum += m.par == null ? 4 : m.par;
+      out[id].pt += r.done ? ((rating(r.strokes, m.par, r.ms) || { pts: 0 }).pts) : 0;
       out[id].n++;
     }
     return out;
+  }
+
+  /** ラウンドのカード（r<from>〜r<to>）の合計：{ pid: { sum, parSum, pt, n } } */
+  cardTotals(from, to) {
+    const out = {};
+    for (const [id, p] of Object.entries((this.R && this.R.players) || {})) {
+      const t = { sum: 0, parSum: 0, pt: 0, n: 0 };
+      for (let r = from; r <= to; r++) {
+        const c = p && p.card && p.card[`r${r}`];
+        if (!c) continue;
+        t.sum += holeScore(c); t.parSum += c.p == null ? 4 : c.p; t.pt += c.pt || 0; t.n++;
+      }
+      out[id] = t;
+    }
+    return out;
+  }
+
+  /** いまの順位（途中経過）。プレイ中の人も今の打数で並べる */
+  liveRows(m) {
+    const team = this.myTeam(m);
+    const st = this.play && this.playRound === m.round ? this.play.state() : null;
+    const showCur = !this.R || this.R.showCur !== false;
+    if (m.mode === 'team') {
+      return Object.keys(m.order || {}).map((tid) => {
+        const mine = !!(team && team.tid === tid);
+        const src = mine && st ? st : (this.teamState(tid) || {});
+        const path = src.path || [m.start];
+        return { id: tid, pid: m.order[tid][0], name: this.teamName(m, tid), me: mine, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.ms, cur: mine || showCur ? path[path.length - 1] : '？？？' };
+      });
+    }
+    return this.fighters().map((p) => {
+      const mine = p.id === PID && st;
+      const src = mine ? st : p;
+      return {
+        id: p.id, name: p.name, me: p.id === PID, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.done ? src.ms : null,
+        cur: mine || showCur ? src.cur : '？？？', hcp: typeof p.hcp === 'number' ? p.hcp : 0, away: p.online === false && !p.done && !p.gaveUp,
+      };
+    });
+  }
+
+  /** rows に順位（pos）・点数（st・tp）などを付けて、順位の順に並べる */
+  rankLive(m, rows) {
+    const par = m.par == null ? null : m.par;
+    const P = par == null ? 4 : par;
+    const mode = m.mode || 'stroke';
+    const multi = (m.holes || 1) > 1;
+    const prior = multi ? this.cardTotals(m.series, m.round - 1) : {};
+    for (const r of rows) {
+      const pr = prior[r.pid || r.id] || { sum: 0, parSum: 0, pt: 0, n: 0 };
+      r.prior = pr;
+      r.pts = r.done ? ((rating(r.strokes, par, r.ms) || { pts: 0 }).pts) : null;
+      r.hole = r.done ? r.strokes : r.gaveUp ? P + 4 : r.strokes;
+      r.total = pr.sum + r.hole;
+      r.ptTotal = pr.pt + (r.pts || 0);
+      // 終わったホールまでのパーとの差
+      r.thru = pr.sum - pr.parSum + (r.done || r.gaveUp ? r.hole - P : 0);
+      r.net = mode === 'hcp' && r.done ? r.strokes - P - (r.hcp || 0) : null;
+      const grp = r.done ? 0 : r.gaveUp ? 2 : 1;
+      if (multi) {
+        const k = mode === 'pts' ? -r.ptTotal : mode === 'hcp' ? r.total - (r.hcp || 0) * (pr.n + 1) : r.total;
+        r.key = [k, grp];
+      } else {
+        const k = grp !== 0 ? r.strokes : mode === 'pts' ? -r.pts : mode === 'hcp' ? r.net : r.strokes;
+        r.key = [grp, k, grp === 0 ? Math.round(r.ms || 0) : 0];
+      }
+    }
+    const cmp = (a, b) => { for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i]; return 0; };
+    rows.sort((a, b) => cmp(a, b) || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+    for (const r of rows) {
+      const first = rows.findIndex((x) => cmp(x, r) === 0);
+      const same = rows.filter((x) => cmp(x, r) === 0).length > 1;
+      r.rank = !multi && r.gaveUp ? null : first + 1;
+      r.pos = r.rank == null ? '–' : `${same ? 'T' : ''}${r.rank}`;
+      if (multi) {
+        r.st = `${r.strokes}打`;
+        r.tp = mode === 'pts' ? `${r.ptTotal}pt` : `計${r.total}`;
+      } else {
+        r.st = mode === 'pts' && r.done ? `${r.pts}pt` : `${r.strokes}打`;
+        r.tp = mode === 'hcp' && r.done ? fmtNet(r.net) : r.done ? toPar(r.strokes, par) : '';
+      }
+    }
+    return rows;
+  }
+
+  // ---------- 途中経過の順位表 ----------
+  openStand() {
+    const m = this.R && this.R.match;
+    if (!m) return;
+    if (this.standModal) this.standModal.close();
+    this.standModal = openModal('<div id="stand-body"></div><div class="btns"><button class="btn primary" data-a="close">とじる</button></div>', { onClose: () => { this.standModal = null; } });
+    this.standModal.el.querySelector('[data-a=close]').onclick = () => this.standModal && this.standModal.close();
+    this.renderStand();
+  }
+
+  renderStand() {
+    const el = document.getElementById('stand-body');
+    const m = this.R && this.R.match;
+    if (!el || !m) return;
+    const mode = m.mode || 'stroke';
+    const multi = (m.holes || 1) > 1;
+    const rows = this.rankLive(m, this.liveRows(m));
+    const status = (r) => (r.done ? `CUP IN ・ ${fmtTime(r.ms || 0)}` : r.gaveUp ? 'ギブアップ' : r.away ? '通信切れ' : `プレイ中 ・ ${esc(r.cur || '')}`);
+    const c4h = multi ? '差' : mode === 'pts' ? 'pt' : mode === 'hcp' ? 'NET' : '差';
+    const c5h = multi ? (mode === 'pts' ? 'pt計' : '計') : '状態';
+    el.innerHTML = `<h2>途中経過<small>${multi ? `HOLE ${m.hole} / ${m.holes} ・ ` : ''}${esc(MODE_LABEL[mode])} ・ ${esc(m.start)} → ${esc(m.goal)} ・ PAR ${m.par == null ? '–' : m.par}</small></h2>
+      <div class="card stand"><div class="card-h"><span>#</span><span>なまえ</span><span>打</span><span>${c4h}</span><span>${c5h}</span></div>
+      ${rows.map((r) => {
+        const c4 = multi ? fmtD(r.thru) : mode === 'pts' ? (r.done ? r.pts : '–') : mode === 'hcp' ? (r.done ? fmtNet(r.net) : '–') : (r.done ? toPar(r.strokes, m.par) || '–' : '–');
+        const c5 = multi ? (mode === 'pts' ? r.ptTotal : r.total) : (r.done ? '⛳' : r.gaveUp ? '🏳' : '…');
+        return `<div class="card-r ${r.me ? 'meline' : ''} ${r.gaveUp ? 'out' : ''}"><span class="no">${esc(r.pos)}</span><span class="tp">${esc(r.name)}${r.me ? '（あなた）' : ''}<small>${status(r)}</small></span><span class="s">${r.strokes}</span><span>${esc(c4)}</span><span>${esc(c5)}</span></div>`;
+      }).join('')}</div>
+      <p class="muted small">${multi ? `合計はこれまでのホール＋今のホール（プレイ中の人は今の打数）。ギブアップ・時間切れはパー+4。${mode === 'pts' ? 'タイム込みは査定ポイントの合計で順位を決めます' : mode === 'hcp' ? 'ハンデ戦はハンディキャップを引いた合計で順位を決めます' : ''}` : mode === 'pts' ? 'pt＝査定ポイント（打数＋タイム）。カップインした人から順位がつきます' : mode === 'hcp' ? 'NET＝パーとの差からハンディキャップを引いたもの' : 'カップインした人が上。同じ打数なら早くゴールした人が上'}</p>`;
+  }
+
+  /** 待合室：ラウンドの途中経過 */
+  renderLobbyStand() {
+    const box = $('lb-stand');
+    const R = this.R;
+    const sr = R && R.series;
+    const m = R && R.match;
+    if (!sr || !m || R.state === 'playing' || m.series !== sr.id || sr.holes < 2) { box.classList.add('hidden'); return; }
+    const tot = this.cardTotals(sr.id, R.round);
+    const pts = (m.mode || 'stroke') === 'pts';
+    const list = Object.entries(R.players || {}).filter(([id]) => tot[id] && tot[id].n).map(([id, p]) => ({ id, name: p.name, ...tot[id] }))
+      .sort((a, b) => (pts ? b.pt - a.pt : a.sum - b.sum));
+    if (!list.length) { box.classList.add('hidden'); return; }
+    const k = (t) => (pts ? t.pt : t.sum);
+    box.classList.remove('hidden');
+    box.innerHTML = `<h3>途中経過 <small>HOLE ${sr.hole} / ${sr.holes} 終了</small></h3>
+      <div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>${pts ? 'pt' : '打'}</span><span>差</span></div>
+      ${list.map((t) => `<div class="card-r ${t.id === PID ? 'meline' : ''}"><span class="no">${1 + list.filter((x) => (pts ? k(x) > k(t) : k(x) < k(t))).length}</span><span class="tp">${esc(t.name)}${t.id === PID ? '（あなた）' : ''}</span><span>${t.n}</span><span class="s">${k(t)}</span><span>${fmtD(t.sum - t.parSum)}</span></div>`).join('')}</div>`;
   }
 
   showResults() {
@@ -651,7 +801,8 @@ export class Online {
     if (mine) {
       const st = myState || { strokes: mine.strokes, done: mine.done, gaveUp: mine.gaveUp, path: mine.path, ms: mine.ms, log: [] };
       this.app.addRecord({ mode: m.mode === 'team' ? 'team' : 'online', start: m.start, goal: m.goal, strokes: mine.strokes, done: mine.done, res, ms: mine.ms, par });
-      NET.set(`${KEY(this.code)}/players/${PID}/card/r${m.round}`, { s: mine.strokes, d: !!mine.done, p: par }).catch(() => {});
+      const rt = mine.done ? rating(mine.strokes, par, mine.ms) : null;
+      NET.set(`${KEY(this.code)}/players/${PID}/card/r${m.round}`, { s: mine.strokes, d: !!mine.done, p: par, pt: rt ? rt.pts : 0 }).catch(() => {});
       social.addDex(st.path || []);
       if (m.mode !== 'team') social.saveGhost(topic, st);
       social.holeBadges({ st: { ...st, log: st.log || [] }, par, exact: m.exact, hazards: m.hazards || [], clubs: !!m.clubs, mode: 'online', res });
@@ -666,9 +817,10 @@ export class Online {
     const sub = [nm ? `${nm.ja}（${mine.strokes}打${par != null ? `・${toPar(mine.strokes, par)}` : ''}）` : '', multi ? `HOLE ${m.hole} / ${m.holes}` : '', m.mode === 'hcp' ? 'ハンデ戦' : m.mode === 'pts' ? 'タイム込み' : m.mode === 'team' ? 'チーム戦（フォアサム）' : ''].filter(Boolean).join(' ・ ');
     let extra = '';
     if (totals) {
-      const tr = rows.map((r) => ({ name: r.name, me: r.me, ...totals[r.ids[0]] })).sort((a, b) => a.sum - b.sum);
-      extra += `<div class="board-h" style="margin-top:16px">ROUND TOTAL ・ ${m.hole} / ${m.holes} HOLES</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>打</span><span>差</span></div>
-        ${tr.map((t, i) => `<div class="card-r ${t.me ? 'meline' : ''}"><span class="no">${i + 1}</span><span class="tp">${esc(t.name)}</span><span>${t.n}</span><span class="s">${t.sum}</span><span>${t.sum - t.parSum === 0 ? 'E' : t.sum - t.parSum > 0 ? `+${t.sum - t.parSum}` : `−${t.parSum - t.sum}`}</span></div>`).join('')}</div>
+      const ptsMode = m.mode === 'pts';
+      const tr = rows.map((r) => ({ name: r.name, me: r.me, ...totals[r.ids[0]] })).sort((a, b) => (ptsMode ? b.pt - a.pt : a.sum - b.sum));
+      extra += `<div class="board-h" style="margin-top:16px">ROUND TOTAL ・ ${m.hole} / ${m.holes} HOLES</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>${ptsMode ? 'pt' : '打'}</span><span>差</span></div>
+        ${tr.map((t, i) => `<div class="card-r ${t.me ? 'meline' : ''}"><span class="no">${i + 1}</span><span class="tp">${esc(t.name)}</span><span>${t.n}</span><span class="s">${ptsMode ? t.pt : t.sum}</span><span>${fmtD(t.sum - t.parSum)}</span></div>`).join('')}</div>
         <p class="muted small">ギブアップ・時間切れのホールは「パー+4」で数えます</p>`;
     }
     extra += this.app.resultExtras({ runs: rows.slice(0, 6).map((r) => ({ name: r.name.replace(/（.*?）/g, ''), path: r.path, me: r.me })), topic, prep: { par, exact: !!m.exact, route: m.route || null, hazards: m.hazards || [] }, st: myState });
@@ -785,14 +937,40 @@ export class Online {
   // ---------- スタンプ ----------
   openStamps() {
     if (!this.code) return;
-    const m = openModal(`<h2>スタンプ</h2><div class="stamps">${STAMPS.map((s) => `<button class="btn" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>`);
+    const mine = ls.json('wg_mystamps', []).filter((x) => typeof x === 'string' && x).slice(0, 6);
+    const m = openModal(`<h2>スタンプ<small>みんなの画面に表示されます</small></h2>
+      <div class="stamps">${STAMPS.map((s) => `<button class="btn" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+      ${mine.length ? `<h3>最近つかった言葉</h3><div class="stamps mine">${mine.map((s) => `<button class="btn" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
+      <label class="lbl" for="st-in">言葉を入れて送る（${STAMP_MAX}文字まで）</label>
+      <div class="row st-free"><input class="inp" id="st-in" maxlength="${STAMP_MAX}" placeholder="例：その記事うまい！" autocomplete="off" enterkeyhint="send"><button class="btn primary" data-a="send">送る</button></div>
+      <div class="btns"><button class="btn ghost" data-a="close">閉じる</button></div>`);
+    const inp = m.el.querySelector('#st-in');
+    const sendFree = () => {
+      const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, STAMP_MAX);
+      if (!v) { inp.focus(); return; }
+      ls.setJson('wg_mystamps', [v, ...mine.filter((x) => x !== v)].slice(0, 6));
+      m.close();
+      this.sendStamp(v);
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendFree(); } });
     m.el.onclick = (e) => {
+      if (e.target.closest('[data-a=close]')) { m.close(); return; }
+      if (e.target.closest('[data-a=send]')) { sfx.click(); sendFree(); return; }
       const b = e.target.closest('[data-s]');
       if (!b) return;
+      sfx.click();
       m.close();
-      const id = `${Date.now().toString(36)}${PID.slice(0, 4)}`;
-      NET.set(`${KEY(this.code)}/ev/${id}`, { from: PID, name: myName(), s: b.dataset.s, t: NET.now() }).catch(() => {});
+      this.sendStamp(b.dataset.s);
     };
+  }
+
+  sendStamp(text) {
+    if (!this.code || !text) return;
+    const now = Date.now();
+    if (now - (this.lastStamp || 0) < 1200) { toast('スタンプは少し間をあけて送ってね'); return; }
+    this.lastStamp = now;
+    const id = `${now.toString(36)}${PID.slice(0, 4)}`;
+    NET.set(`${KEY(this.code)}/ev/${id}`, { from: PID, name: myName(), s: String(text).slice(0, STAMP_MAX), t: NET.now() }).catch(() => toast('スタンプを送れませんでした'));
   }
 
   onStamps(ev) {
@@ -803,10 +981,14 @@ export class Online {
       if (!e || now - (e.t || 0) > 8000) continue;
       const el = $('stamp-pop');
       const d = document.createElement('div');
-      d.className = 'stamp';
-      d.innerHTML = `<small>${esc(String(e.name || '').slice(0, 10))}</small>${esc(String(e.s || '').slice(0, 8))}`;
+      const text = String(e.s || '').slice(0, STAMP_MAX);
+      d.className = `stamp ${[...text].length > 4 ? 'long' : ''}`;
+      d.innerHTML = `<small>${esc(String(e.name || '').slice(0, 10))}${e.from === PID ? '（あなた）' : ''}</small>${esc(text)}`;
       el.appendChild(d);
-      setTimeout(() => d.remove(), 2600);
+      while (el.children.length > 4) el.firstChild.remove();
+      const life = [...text].length > 8 ? 4200 : 2600;
+      d.style.setProperty('--life', `${life}ms`);
+      setTimeout(() => d.remove(), life);
       if (e.from !== PID) sfx.ping();
     }
     // 古いスタンプのおそうじ（ホスト）

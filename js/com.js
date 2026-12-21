@@ -8,10 +8,16 @@ import * as wiki from './wiki.js';
 import { sleep, pick } from './util.js';
 
 export const COM_LEVELS = {
-  weak: { name: 'よわい', icon: '🐣', see: 0.6, useBack: 0.35, look: 0, wait: [6000, 10000], maxHops: 14 },
-  normal: { name: 'ふつう', icon: '🤖', see: 0.95, useBack: 0.8, look: 2, wait: [4500, 7500], maxHops: 14 },
-  strong: { name: 'つよい', icon: '👾', see: 1, useBack: 1, look: 8, wait: [3500, 5500], maxHops: 14 },
+  baby: { name: 'はじめて', icon: '🐤', see: 0.45, useBack: 0.15, look: 0, wait: [8000, 13000], maxHops: 12, desc: 'ゴールが見えても気づかないことが多い' },
+  weak: { name: 'よわい', icon: '🐣', see: 0.6, useBack: 0.35, look: 0, wait: [6000, 10000], maxHops: 14, desc: 'ときどき近道を見のがす' },
+  normal: { name: 'ふつう', icon: '🤖', see: 0.95, useBack: 0.8, look: 2, wait: [4500, 7500], maxHops: 14, desc: '少しだけ先読みする' },
+  strong: { name: 'つよい', icon: '👾', see: 1, useBack: 1, look: 8, wait: [3500, 5500], maxHops: 14, desc: 'しっかり先読みして最短をねらう' },
+  oni: { name: 'おに', icon: '👹', see: 1, useBack: 1, look: 16, wait: [2200, 3800], maxHops: 14, desc: 'たくさん先読みして、打つのも速い' },
 };
+export const COM_ORDER = ['baby', 'weak', 'normal', 'strong', 'oni'];
+export const MAX_COMS = 4;
+/** COMの名前（ひとりなら「COM（つよい）」、複数なら「COM A（つよい）」） */
+export const comName = (level, i = 0, n = 1) => `COM${n > 1 ? ` ${'ABCDEFGH'[i]}` : ''}（${(COM_LEVELS[level] || COM_LEVELS.normal).name}）`;
 
 const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華人民共和国', 'イギリス', 'フランス', 'ドイツ', '日本語', 'ヨーロッパ',
   '第二次世界大戦', '20世紀', '21世紀', '江戸時代', '明治', '昭和', '平成', '世界', '動物', '植物', '科学', '歴史', '文化', '食品', '生物',
@@ -45,7 +51,8 @@ export class Com {
 
   async prepare() {
     try {
-      const b = await wiki.backlinks(this.goal, this.level === 'weak' ? 500 : 1500);
+      // 複数のCOMで同じゴールを調べるので、キャッシュを使う
+      const b = await wiki.backlinksCached(this.goal, this.level === 'weak' || this.level === 'baby' ? 500 : 1500);
       this.back = b.set;
       this.aliases = b.aliases;
     } catch { this.back = new Set(); this.aliases = new Set([this.goal]); }

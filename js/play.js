@@ -92,6 +92,7 @@ export class Play {
       route: () => this.showRoute(),
       toc: () => this.openToc(),
       clubs: () => this.openClubs(),
+      standings: () => { if (this.o.onStandings) this.o.onStandings(); },
     };
     this.onBtn = (e) => {
       const b = e.target.closest('[data-play]');
@@ -147,17 +148,30 @@ export class Play {
     box.classList.toggle('hidden', !others.length);
     if (!others.length) return;
     const me = this.o.meRow ? this.o.meRow(this) : { name: 'あなた', strokes: this.strokes, cur: this.cur, done: this.done, gaveUp: this.gaveUp, me: true };
-    const rows = [me, ...others].sort((a, b) => (b.done - a.done) || (a.gaveUp - b.gaveUp) || (a.strokes - b.strokes));
-    const key = (r) => `${r.done}|${r.gaveUp}|${r.strokes}`;
+    let rows;
+    let head = null;
+    if (this.o.rankRows) {
+      // フレンド対戦：モードに合わせた順位と点数（pos・st・tp を付けて返す）
+      const r = this.o.rankRows([me, ...others], this);
+      rows = r.rows; head = r.head;
+    } else {
+      rows = [me, ...others].sort((a, b) => (b.done - a.done) || (a.gaveUp - b.gaveUp) || (a.strokes - b.strokes));
+      const key = (r) => `${r.done}|${r.gaveUp}|${r.strokes}`;
+      for (const r of rows) {
+        const same = rows.filter((x) => key(x) === key(r)).length > 1;
+        r.pos = r.gaveUp ? '–' : `${same ? 'T' : ''}${rows.findIndex((x) => key(x) === key(r)) + 1}`;
+        r.st = `${r.strokes}打`;
+        r.tp = r.done ? toPar(r.strokes, this.par) : '';
+      }
+    }
+    $('pl-board-h').innerHTML = head || 'LEADERBOARD';
     $('pl-rivals').innerHTML = rows.map((r) => {
-      const same = rows.filter((x) => key(x) === key(r)).length > 1;
-      const pos = rows.findIndex((x) => key(x) === key(r)) + 1;
-      const d = r.done ? toPar(r.strokes, this.par) : '';
+      const tp = String(r.tp || '');
       return `<div class="lb ${r.me ? 'me' : ''} ${r.ghost ? 'ghost' : ''} ${r.done ? 'done' : ''} ${r.gaveUp ? 'out' : ''} ${r.pulse ? 'pulse' : ''}">
-        <span class="pos">${r.gaveUp ? '–' : `${same ? 'T' : ''}${pos}`}</span>
+        <span class="pos">${esc(r.pos)}</span>
         <span class="nm">${r.me ? `<b>${esc(r.name || 'あなた')}</b>` : esc(r.name)}<small>${r.done ? 'CUP IN' : r.gaveUp ? (r.away ? '一時退出' : 'ギブアップ') : r.cur ? esc(r.cur) : ''}</small></span>
-        <span class="st">${r.strokes}打</span>
-        <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span></div>`;
+        <span class="st">${esc(r.st)}</span>
+        <span class="tp ${tp.startsWith('−') ? 'under' : ''}">${esc(tp)}</span></div>`;
     }).join('');
   }
 

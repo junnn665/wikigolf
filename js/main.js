@@ -1,7 +1,7 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
 import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js';
 import { Play, shotSquares } from './play.js';
-import { Com, COM_LEVELS } from './com.js';
+import { Com, COM_LEVELS, COM_ORDER, MAX_COMS, comName } from './com.js';
 import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
 import { dailyPair, dailyKey, GENRES } from './topics.js';
 import * as wiki from './wiki.js';
@@ -196,29 +196,69 @@ export async function shareResult(text) {
 
 // ---------- ひとり／COM／今日のホール／コース：ラウンド ----------
 let mode = 'com';
-let comLevel = ls.get('wg_com') || 'normal';
+// 対戦するCOMの強さの並び（1人ずつ選べる）
+const okLv = (v) => (COM_LEVELS[v] ? v : 'normal');
+let coms = (() => {
+  const v = ls.json('wg_coms', null);
+  if (Array.isArray(v) && v.length) return v.slice(0, MAX_COMS).map(okLv);
+  return [okLv(ls.get('wg_com') || 'normal')];
+})();
+const saveComs = () => ls.setJson('wg_coms', coms);
+/** 古い保存データ（comLevel だけ）にも対応 */
+const sessComs = (s) => (Array.isArray(s.coms) && s.coms.length ? s.coms.map(okLv) : s.mode === 'com' ? [okLv(s.comLevel)] : []);
 let holesN = +(ls.get('wg_holes') || 1);
 const topic = newTopic('normal');
-let sess = null;  // { mode, comLevel, holes, base, idx, card, daily, courseId }
+let sess = null;  // { mode, coms, holes, base, idx, card, daily, courseId }
 let game = null;  // いまのホール
 
 function openSetup(m) {
   mode = m;
   $('setup-title').textContent = m === 'com' ? 'COM と対戦' : 'ひとりで練習';
   $('setup-com').classList.toggle('hidden', m !== 'com');
-  $('com-seg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === comLevel));
+  renderComs();
   $('holes-seg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === holesN));
   renderPicker($('setup-topic'), topic);
   show('setup');
 }
 
-$('com-seg').addEventListener('click', (e) => {
+function renderComs() {
+  $('com-list').innerHTML = coms.map((lv, i) => `<div class="com-row" data-i="${i}">
+      <span class="com-nm">${coms.length > 1 ? `COM ${'ABCD'[i]}` : 'COM'}</span>
+      <div class="seg">${COM_ORDER.map((k) => `<button data-v="${k}" class="${k === lv ? 'on' : ''}">${COM_LEVELS[k].name}</button>`).join('')}</div>
+      ${coms.length > 1 ? `<button class="btn icon small com-del" data-del="${i}" aria-label="COM ${'ABCD'[i]}をはずす">✕</button>` : ''}
+    </div>`).join('');
+  $('com-add').disabled = coms.length >= MAX_COMS;
+  $('com-add').textContent = coms.length >= MAX_COMS ? `COMは${MAX_COMS}人まで` : '＋ COMを追加';
+  $('com-all').classList.toggle('hidden', coms.length < 2);
+  $('com-all').value = '';
+  const uniq = [...new Set(coms)];
+  $('com-desc').textContent = `${coms.length + 1}人で対戦。${uniq.map((k) => `${COM_LEVELS[k].name}：${COM_LEVELS[k].desc}`).join('／')}`;
+}
+$('com-list').addEventListener('click', (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) { sfx.click(); coms.splice(+del.dataset.del, 1); saveComs(); renderComs(); return; }
   const b = e.target.closest('button[data-v]');
-  if (!b) return;
+  const row = e.target.closest('.com-row');
+  if (!b || !row) return;
   sfx.click();
-  comLevel = b.dataset.v;
-  ls.set('wg_com', comLevel);
-  $('com-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  coms[+row.dataset.i] = b.dataset.v;
+  saveComs();
+  renderComs();
+});
+$('com-add').addEventListener('click', () => {
+  if (coms.length >= MAX_COMS) return;
+  sfx.click();
+  coms.push(coms[coms.length - 1] || 'normal');
+  saveComs();
+  renderComs();
+});
+$('com-all').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (!COM_LEVELS[v]) return;
+  sfx.click();
+  coms = coms.map(() => v);
+  saveComs();
+  renderComs();
 });
 $('holes-seg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-v]');
@@ -233,13 +273,13 @@ $('setup-start').addEventListener('click', (e) => {
   sfx.click();
   let n = holesN;
   if (topic.kind === 'custom' && n > 1) { toast('自分で決めたお題は1ホールだけです'); n = 1; }
-  startSession({ mode, comLevel, holes: n, base: { ...topic } }, e.currentTarget);
+  startSession({ mode, coms: mode === 'com' ? [...coms] : [], holes: n, base: { ...topic } }, e.currentTarget);
 });
 
 function endGame() {
   if (!game) return;
   if (game.play) game.play.destroy();
-  if (game.com) game.com.stop();
+  for (const c of game.coms || []) c.stop();
   if (game.wait) game.wait.close();
   game = null;
 }
@@ -248,13 +288,14 @@ function endGame() {
 const SAVE = 'wg_save';
 function saveProgress(extra = {}) {
   if (!sess || !game) return;
-  ls.setJson(SAVE, { v: 1, t: Date.now(), sess, hole: { topic: game.topic, prep: game.prep }, st: game.play ? game.play.state() : null, com: game.com ? { path: game.com.path, strokes: game.com.strokes, done: game.com.done, gaveUp: game.com.gaveUp } : null, ...extra });
+  ls.setJson(SAVE, { v: 1, t: Date.now(), sess, hole: { topic: game.topic, prep: game.prep }, st: game.play ? game.play.state() : null, coms: (game.coms || []).map((c) => ({ path: c.path, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp })), ...extra });
 }
 const clearProgress = () => ls.set(SAVE, '');
 
 async function startSession(s, btn) {
   endGame();
   sess = { idx: 0, card: [], ...s };
+  sess.coms = sessComs(sess);
   await playHole({ btn });
 }
 
@@ -286,21 +327,27 @@ async function playHole({ btn, resume } = {}) {
   }
   if (sess !== s) return;
   const ghostP = social.loadGhost(t);
-  const g = { topic: t, prep, com: null, play: null, comPulse: 0, ghost: null };
+  const g = { topic: t, prep, coms: [], play: null, ghost: null };
   game = g;
-  const lv = COM_LEVELS[s.comLevel] || COM_LEVELS.normal;
   if (s.mode === 'com') {
-    g.com = new Com({
-      start: t.start, goal: t.goal, level: s.comLevel, strict: t.strict, hazards: prep.hazards, resume: resume && resume.com,
-      onMove: (c) => {
-        g.comPulse = Date.now();
-        if (g.play) g.play.renderRivals();
-        saveProgress();
-        if (c.done && g.play && !g.play.done && !g.play.gaveUp) toast(`COMが${c.strokes}打でカップイン`, 3000);
-      },
-      onFinish: () => checkEnd(g),
+    const lvs = sessComs(s);
+    const saved = resume ? (Array.isArray(resume.coms) ? resume.coms : resume.com ? [resume.com] : []) : [];
+    g.coms = lvs.map((level, i) => {
+      const c = new Com({
+        start: t.start, goal: t.goal, level, strict: t.strict, hazards: prep.hazards, resume: saved[i] || null,
+        onMove: (x) => {
+          x.pulse = Date.now();
+          if (g.play) g.play.renderRivals();
+          saveProgress();
+          if (x.done && g.play && !g.play.done && !g.play.gaveUp) toast(`${x.name}が${x.strokes}打でカップイン`, 3000);
+        },
+        onFinish: () => checkEnd(g),
+      });
+      c.name = comName(level, i, lvs.length);
+      c.pulse = 0;
+      return c;
     });
-    g.com.prepare();
+    g.coms.forEach((c) => c.prepare());
   }
   g.ghost = await ghostP;
   loading(null);
@@ -317,20 +364,21 @@ async function playHole({ btn, resume } = {}) {
     resume: st0, t0: st0 ? Date.now() - (st0.ms || 0) : undefined,
     rivals: () => {
       const out = [];
-      if (g.com) out.push({ name: `COM（${lv.name}）`, strokes: g.com.strokes, cur: g.com.cur, done: g.com.done, gaveUp: g.com.gaveUp, pulse: Date.now() - g.comPulse < 900 });
+      for (const c of g.coms) out.push({ name: c.name, strokes: c.strokes, cur: c.cur, done: c.done, gaveUp: c.gaveUp, pulse: Date.now() - c.pulse < 900 });
       if (g.ghost && g.play) out.push(social.ghostAt(g.ghost, g.play.elapsed));
       return out;
     },
     onSave: () => saveProgress(),
     onFinish: (st) => {
-      if (g.com && !g.com.done && !g.com.gaveUp) {
-        g.com.rush();
+      const left = g.coms.filter((c) => !c.done && !c.gaveUp);
+      if (left.length) {
+        left.forEach((c) => c.rush());
         setTimeout(() => { if (game === g && !g.ended) g.wait = openModal(`<h2>${st.done ? `CUP IN ・ ${st.strokes}打` : 'ギブアップ'}</h2><p class="center">COMのプレイを待っています…<br><small class="muted">（早送り中）</small></p>`); }, st.done ? 2300 : 0);
       }
       setTimeout(() => checkEnd(g), st.done ? 2300 : 0);
     },
   });
-  if (g.com) g.com.run();
+  g.coms.forEach((c) => c.run());
   saveProgress();
 }
 
@@ -338,7 +386,7 @@ function checkEnd(g) {
   if (game !== g || !g.play) return;
   const p = g.play;
   if (!p.done && !p.gaveUp) return;
-  if (g.com && !g.com.done && !g.com.gaveUp) return;
+  if (g.coms.some((c) => !c.done && !c.gaveUp)) return;
   if (g.ended) return;
   g.ended = true;
   const s = sess;
@@ -348,28 +396,29 @@ function checkEnd(g) {
   if (g.wait) { g.wait.close(); g.wait = null; }
   let res = null;
   const meRow = { name: 'あなた', strokes: st.strokes, done: st.done, gaveUp: st.gaveUp, timeUp: p.timeUp, ms: st.ms, path: st.path, me: true, rank: st.done ? 1 : null };
-  const rows = [meRow];
+  let rows = [meRow];
   const runs = [{ name: 'あなた', path: st.path, me: true }];
-  let comRow = null;
-  if (g.com) {
-    const c = g.com;
-    const lv = COM_LEVELS[c.level];
-    comRow = { name: `COM（${lv.name}）`, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path };
-    if (st.done && (!c.done || st.strokes < c.strokes)) res = 'win';
-    else if (c.done && (!st.done || c.strokes < st.strokes)) res = 'lose';
-    else res = 'draw';
-    meRow.rank = res === 'lose' ? 2 : 1;
-    comRow.rank = res === 'win' ? 2 : 1;
-    if (res === 'lose') rows.unshift(comRow); else rows.push(comRow);
-    runs.push({ name: 'COM', path: c.path });
+  const comRows = g.coms.map((c) => ({ name: c.name, level: c.level, strokes: c.strokes, done: c.done, gaveUp: c.gaveUp, path: c.path }));
+  let myRank = null;
+  if (comRows.length) {
+    // 順位：カップインした人の中で打数が少ない順（COM戦は同じ打数なら同じ順位）
+    rows = [meRow, ...comRows];
+    for (const r of rows) r.rank = r.done ? 1 + rows.filter((x) => x.done && x.strokes < r.strokes).length : null;
+    rows.sort((a, b) => (b.done - a.done) || (a.done ? a.strokes - b.strokes : 0) || (b.me ? 1 : 0) - (a.me ? 1 : 0));
+    myRank = meRow.rank;
+    const anyDone = rows.some((r) => r.done);
+    if (!anyDone) res = 'draw';
+    else if (myRank === 1) res = rows.filter((r) => r.rank === 1).length > 1 ? 'draw' : 'win';
+    else res = 'lose';
+    comRows.forEach((c, i) => runs.push({ name: comRows.length > 1 ? `COM ${'ABCD'[i]}` : 'COM', path: c.path }));
   }
   if (g.ghost) runs.push({ name: 'ゴースト', path: g.ghost.path });
   // 記録・図鑑・ゴースト・バッジ
-  addRecord({ mode: s.daily ? 'daily' : s.courseId ? 'course' : s.mode, start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, res, ms: st.ms, par });
+  addRecord({ mode: s.daily ? 'daily' : s.courseId ? 'course' : s.mode, start: t.start, goal: t.goal, strokes: st.strokes, done: st.done, res, ms: st.ms, par, ...(comRows.length > 1 ? { rank: myRank, n: rows.length } : {}) });
   social.addDex(st.path);
   social.saveGhost(t, st);
   if (res === 'win') sfx.goal(); else if (res === 'lose') sfx.lose();
-  s.card.push({ start: t.start, goal: t.goal, par, strokes: st.strokes, done: st.done, com: comRow ? { strokes: comRow.strokes, done: comRow.done } : null });
+  s.card.push({ start: t.start, goal: t.goal, par, strokes: st.strokes, done: st.done, coms: comRows.map((c) => ({ strokes: c.strokes, done: c.done })) });
   // 今日のホール：ベストと全国ランキング
   let sub = '';
   if (s.daily) {
@@ -379,24 +428,34 @@ function checkEnd(g) {
     if (prev == null) social.submitDaily(s.daily, { strokes: st.strokes, done: st.done, ms: Math.round(st.ms), par, path: st.path.slice(0, 40), log: st.log });
     sub = prev == null ? '全国ランキングに登録しました' : 'ランキングに入るのは最初の1回だけです';
   }
-  social.holeBadges({ st, par, exact: g.prep.exact, hazards: g.prep.hazards, clubs: t.clubs !== false, mode: s.daily ? 'daily' : s.mode, res, comLevel: s.comLevel, ghostStrokes: g.ghost && !g.ghost.self ? g.ghost.strokes : null, genre: t.kind === 'course' && st.done ? t.genre : null });
+  social.holeBadges({ st, par, exact: g.prep.exact, hazards: g.prep.hazards, clubs: t.clubs !== false, mode: s.daily ? 'daily' : s.mode, res, coms: sessComs(s), beaten: res === 'win' ? comRows.length : 0, ghostStrokes: g.ghost && !g.ghost.self ? g.ghost.strokes : null, genre: t.kind === 'course' && st.done ? t.genre : null });
   if (s.courseId) social.playedCourse(s.courseId);
   const last = s.idx + 1 >= s.holes;
   const btns = [];
   if (!last) btns.push({ label: `次のホールへ（${s.idx + 2} / ${s.holes}）`, cls: 'primary', fn: () => { s.idx++; playHole(); } });
   else if (s.holes > 1) btns.push({ label: 'ラウンドの結果を見る', cls: 'primary', fn: () => showRound() });
   else if (s.daily) btns.push({ label: 'ランキングとみんなの地図', cls: 'primary', fn: () => openDaily() });
-  else if (!s.courseId) btns.push({ label: '次のホールへ', cls: 'primary', fn: () => startSession({ mode: s.mode, comLevel: s.comLevel, holes: 1, base: nextTopic(s.base) }) });
-  if (s.holes === 1) btns.push({ label: '同じホールをもう一回', fn: () => startSession({ mode: s.mode, comLevel: s.comLevel, holes: 1, daily: s.daily, courseId: s.courseId, base: { ...t, kind: 'custom', hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards } }) });
+  else if (!s.courseId) btns.push({ label: '次のホールへ', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, holes: 1, base: nextTopic(s.base) }) });
+  if (s.holes === 1) btns.push({ label: '同じホールをもう一回', fn: () => startSession({ mode: s.mode, coms: s.coms, holes: 1, daily: s.daily, courseId: s.courseId, base: { ...t, kind: 'custom', hazards: !!g.prep.hazards.length, hazardList: g.prep.hazards } }) });
   btns.push({ label: s.daily ? '結果をシェア（ネタバレなし）' : '結果をシェア', fn: () => shareResult(shareText(t, st, { spoiler: !s.daily })) });
   btns.push({ label: 'クラブハウスへ（ホーム）', cls: 'ghost', fn: () => { endGame(); sess = null; clearProgress(); show('home'); } });
   if (last) clearProgress(); else saveProgress({ between: true });
   const nm = st.done ? scoreName(st.strokes, par) : null;
+  const multi = comRows.length > 1;
+  const winners = rows.filter((r) => r.rank === 1);
+  const winner = winners[0];
+  const winText = winners.length > 1 ? `${winners.map((r) => (r.me ? 'あなた' : r.name)).join('・')}が同率1位（${winner.strokes}打）` : winner ? `優勝は${winner.name}（${winner.strokes}打）` : '';
   const head = s.mode === 'com'
-    ? { title: { win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res], en: { win: 'WINNER', lose: 'DEFEAT', draw: 'TIE' }[res], cls: res }
+    ? {
+      title: res === 'win' ? (multi ? '優勝！' : 'あなたの勝ち')
+        : res === 'lose' ? (multi ? (myRank ? `${myRank}位 / ${rows.length}人` : winners.length > 1 ? 'COMの勝ち' : `${winner.name}の勝ち`) : 'COMの勝ち')
+          : (multi && rows.some((r) => r.done) ? '同率1位' : '引き分け'),
+      en: { win: multi ? 'CHAMPION' : 'WINNER', lose: 'DEFEAT', draw: 'TIE' }[res],
+      cls: res,
+    }
     : { title: st.done ? nm.ja : 'ギブアップ', en: st.done ? nm.en : 'NO RETURN', cls: st.done ? 'win' : 'lose' };
   const rt = st.done ? rating(st.strokes, par, st.ms) : null;
-  const subLine = [st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', rt ? `査定 ${rt.pts}pt・スピード${rt.grade}` : '', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
+  const subLine = [multi && res !== 'win' && winner ? winText : '', st.done ? `${nm.ja}（${st.strokes}打${par != null ? `・${toPar(st.strokes, par)}` : ''}）` : 'カップインならず', rt ? `査定 ${rt.pts}pt・スピード${rt.grade}` : '', s.holes > 1 ? `HOLE ${s.idx + 1} / ${s.holes}` : '', sub].filter(Boolean).join(' ・ ');
   showResult({ ...head, sub: subLine, topic: t, par, rows, buttons: btns, extra: resultExtras({ runs, topic: t, prep: g.prep, st }) });
   fillReview(st, t, g.prep.hazards);
   game = null;
@@ -411,31 +470,47 @@ function showRound() {
   const sum = (f) => s.card.reduce((a, h) => a + f(h), 0);
   const parT = sum(pp);
   const meT = sum((h) => (h.done ? h.strokes : pp(h) + 4));
-  const comT = s.mode === 'com' ? sum((h) => (h.com && h.com.done ? h.com.strokes : pp(h) + 4)) : null;
+  const lvs = sessComs(s);
+  const hc = (h, i) => (h.coms ? h.coms[i] : i === 0 ? h.com : null);  // 古い保存データは com ひとつ
+  const comT = lvs.map((lv, i) => sum((h) => { const c = hc(h, i); return c && c.done ? c.strokes : pp(h) + 4; }));
+  const vs = comT.length > 0;
+  const myPlace = 1 + comT.filter((x) => x < meT).length;
   const ids = [];
   if (s.holes >= 9) ids.push('round9');
   if (s.holes >= 18) ids.push('round18');
   if (meT < parT) ids.push('underround');
-  if (s.mode === 'com' && comT != null && meT < comT && s.comLevel === 'strong') ids.push('comstrong');
+  if (vs && myPlace === 1 && comT.every((x) => x > meT)) {
+    if (lvs.some((l) => l === 'strong' || l === 'oni')) ids.push('comstrong');
+    if (lvs.includes('oni')) ids.push('comoni');
+    if (lvs.length >= 3) ids.push('comrumble');
+  }
   social.award(ids);
   const d = meT - parT;
-  const res = comT == null ? null : meT < comT ? 'win' : meT > comT ? 'lose' : 'draw';
+  const res = !vs ? null : comT.every((x) => meT < x) ? 'win' : comT.some((x) => x < meT) ? 'lose' : 'draw';
+  const names = lvs.map((lv, i) => comName(lv, i, lvs.length));
   show('result');
   $('res-head').className = `res-head ${res || (d <= 0 ? 'win' : '')}`;
   $('res-head').innerHTML = `<div class="res-en">${res === 'win' ? 'CHAMPION' : res === 'lose' ? 'RUNNER-UP' : res === 'draw' ? 'PLAYOFF' : 'ROUND COMPLETE'}</div>
     <div class="res-title">${s.holes}ホール ${meT}打（${fmtD(d)}）</div>
-    ${comT != null ? `<div class="res-sub">COM ${comT}打 ・ ${{ win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res]}</div>` : ''}`;
-  $('res-body').innerHTML = `<div class="card round"><div class="card-h"><span>H</span><span>ホール</span><span>PAR</span><span>打</span>${comT != null ? '<span>COM</span>' : '<span>差</span>'}</div>
+    ${vs ? `<div class="res-sub">${lvs.length > 1 ? `${myPlace}位 / ${lvs.length + 1}人 ・ ` : ''}${names.map((n, i) => `${esc(n)} ${comT[i]}打`).join(' ・ ')} ・ ${{ win: 'あなたの勝ち', lose: 'COMの勝ち', draw: '引き分け' }[res]}</div>` : ''}`;
+  // 列：H・ホール・PAR・あなた・（COMごと／差）
+  const cols = vs ? lvs.length : 1;
+  const grid = `style="grid-template-columns:24px 1fr 30px 32px repeat(${cols}, ${vs && cols > 1 ? 30 : 40}px)"`;
+  const standings = vs ? [{ name: 'あなた', t: meT, me: true }, ...names.map((n, i) => ({ name: n, t: comT[i] }))].sort((a, b) => a.t - b.t || (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [];
+  $('res-body').innerHTML = `${lvs.length > 1 ? `<div class="board-h">ROUND STANDINGS</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>打</span><span>差</span></div>
+      ${standings.map((r) => `<div class="card-r ${r.me ? 'meline' : ''}"><span class="no">${1 + standings.filter((x) => x.t < r.t).length}</span><span class="tp">${esc(r.name)}</span><span>${s.card.length}</span><span class="s">${r.t}</span><span>${fmtD(r.t - parT)}</span></div>`).join('')}</div>
+      <div class="board-h" style="margin-top:16px">SCORECARD</div>` : ''}
+    <div class="card round"><div class="card-h" ${grid}><span>H</span><span>ホール</span><span>PAR</span><span>${vs ? '自分' : '打'}</span>${vs ? lvs.map((lv, i) => `<span>${lvs.length > 1 ? 'ABCD'[i] : 'COM'}</span>`).join('') : '<span>差</span>'}</div>
     ${s.card.map((h, i) => {
       const nm = h.done ? scoreName(h.strokes, h.par) : null;
-      return `<div class="card-r"><span class="no">${i + 1}</span><span class="tp">${esc(h.start)} → ${esc(h.goal)}</span><span>${h.par ?? '–'}</span>
-        <span class="d ${nm ? nm.cls : ''}">${h.done ? h.strokes : 'GU'}</span><span>${comT != null ? (h.com && h.com.done ? h.com.strokes : 'GU') : (h.done ? toPar(h.strokes, h.par) : '')}</span></div>`;
+      return `<div class="card-r" ${grid}><span class="no">${i + 1}</span><span class="tp">${esc(h.start)} → ${esc(h.goal)}</span><span>${h.par ?? '–'}</span>
+        <span class="d ${nm ? nm.cls : ''}">${h.done ? h.strokes : 'GU'}</span>${vs ? lvs.map((lv, j) => { const c = hc(h, j); return `<span>${c && c.done ? c.strokes : 'GU'}</span>`; }).join('') : `<span>${h.done ? toPar(h.strokes, h.par) : ''}</span>`}</div>`;
     }).join('')}
-    <div class="card-r total"><span></span><span class="tp">TOTAL</span><span>${parT}</span><span class="s">${meT}</span><span>${comT != null ? comT : fmtD(d)}</span></div></div>
-    <p class="muted small">ギブアップしたホールは「パー+4」、パーがわからないホールはパー4で数えます</p>`;
+    <div class="card-r total" ${grid}><span></span><span class="tp">TOTAL</span><span>${parT}</span><span class="s">${meT}</span>${vs ? comT.map((x) => `<span>${x}</span>`).join('') : `<span>${fmtD(d)}</span>`}</div></div>
+    <p class="muted small">ギブアップしたホールは「パー+4」、パーがわからないホールはパー4で数えます${lvs.length > 1 ? `。${names.map((n, i) => `${'ABCD'[i]}＝${esc(n)}`).join('・')}` : ''}</p>`;
   const sq = (h) => { if (!h.done) return '⬛'; const c = scoreName(h.strokes, h.par).cls; return c === 'par' ? '🟩' : c === 'bogey' ? '🟨' : '🟥'; };
   setButtons([
-    { label: 'もう1ラウンド', cls: 'primary', fn: () => startSession({ mode: s.mode, comLevel: s.comLevel, holes: s.holes, base: nextTopic(s.base) }) },
+    { label: 'もう1ラウンド', cls: 'primary', fn: () => startSession({ mode: s.mode, coms: s.coms, holes: s.holes, base: nextTopic(s.base) }) },
     { label: 'スコアをシェア', fn: () => shareResult(`⛳ ウィキゴルフ ${s.holes}ホール\n${meT}打（PAR ${parT}・${fmtD(d)}）\n${s.card.map(sq).join('')}\n${location.origin}${location.pathname}`) },
     { label: 'クラブハウスへ（ホーム）', cls: 'ghost', fn: () => { sess = null; clearProgress(); show('home'); } },
   ]);
@@ -492,7 +567,7 @@ async function openCourse(id) {
   const m = openModal(`<h2>${esc(c.name)}<small>by ${esc(c.by)} ・ ${c.plays || 0}回プレイ ・ いいね ${c.likes || 0}</small></h2>
     <div class="pair"><div><span class="k">TEE</span><b>${esc(c.start)}</b></div><div class="arrow">↓</div><div><span class="k pin">PIN</span><b>${esc(c.goal)}</b></div></div>
     ${(c.hazardList || []).length ? `<p class="center"><span class="k ob">OB</span>${c.hazardList.map(esc).join('・')}</p>` : ''}
-    <div class="btns col"><button class="btn primary" data-a="solo">ひとりで回る</button><button class="btn" data-a="com">COM（ふつう）と回る</button>
+    <div class="btns col"><button class="btn primary" data-a="solo">ひとりで回る</button><button class="btn" data-a="com">COM（${esc(coms.map((l) => COM_LEVELS[l].name).join('・'))}）と回る</button>
     <div class="row"><button class="btn" data-a="like">いいね</button><button class="btn" data-a="share">コースを送る</button></div><button class="btn ghost" data-a="close">閉じる</button></div>`);
   m.el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]');
@@ -502,7 +577,7 @@ async function openCourse(id) {
     if (a === 'close') m.close();
     else if (a === 'like') toast((await social.likeCourse(id)) ? 'いいねしました' : 'いいねずみです');
     else if (a === 'share') shareResult(`ウィキゴルフのコース「${c.name}」\n${c.start} → ${c.goal}\n${social.courseUrl(id)}`);
-    else { m.close(); startSession({ mode: a, comLevel: 'normal', holes: 1, courseId: id, base: { kind: 'custom', start: c.start, goal: c.goal, strict: !!c.strict, hazards: !!(c.hazardList || []).length, hazardList: c.hazardList || [], clubs: true } }); }
+    else { m.close(); startSession({ mode: a, coms: a === 'com' ? [...coms] : [], holes: 1, courseId: id, base: { kind: 'custom', start: c.start, goal: c.goal, strict: !!c.strict, hazards: !!(c.hazardList || []).length, hazardList: c.hazardList || [], clubs: true } }); }
   });
 }
 
@@ -585,6 +660,7 @@ $('resume').addEventListener('click', () => {
   if (!sv) return;
   endGame();
   sess = sv.sess;
+  sess.coms = sessComs(sess);
   if (sv.between || (sv.st && (sv.st.done || sv.st.gaveUp))) {
     sess.idx++;
     if (sess.idx >= sess.holes) { clearProgress(); show('home'); return; }
