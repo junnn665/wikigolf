@@ -1,16 +1,16 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js?v=5';
-import { Play, shotSquares } from './play.js?v=5';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=5';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=5';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=5';
-import * as wiki from './wiki.js?v=5';
-import { Online } from './net.js?v=5';
-import { onConn, isConnected } from './cloud.js?v=5';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=5';
-import { caddieReview, routeMap } from './review.js?v=5';
-import * as social from './social.js?v=5';
-import { openReplay } from './replay.js?v=5';
+import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js?v=6';
+import { Play, shotSquares } from './play.js?v=6';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=6';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=6';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=6';
+import * as wiki from './wiki.js?v=6';
+import { Online } from './net.js?v=6';
+import { onConn, isConnected } from './cloud.js?v=6';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=6';
+import { caddieReview, routeMap } from './review.js?v=6';
+import * as social from './social.js?v=6';
+import { openReplay } from './replay.js?v=6';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate'];
 export function show(id) {

@@ -1,7 +1,7 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
-import * as wiki from './wiki.js?v=5';
-import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=5';
-import { toPar, scoreName } from './golf.js?v=5';
+import * as wiki from './wiki.js?v=6';
+import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=6';
+import { toPar, scoreName } from './golf.js?v=6';
 
 let current = null;
 // ブラウザの「戻る」は1打戻る扱い（#4）
@@ -405,15 +405,13 @@ export class Play {
     q.addEventListener('input', draw);
     draw();
     setTimeout(() => q.focus(), 50);
-    // ピンの記事に出てくる言葉のうち、いまの記事にもリンクがあるものを先に（#12）
+    // ピンの記事に出てくる言葉（#12）。ヒントが強すぎないよう、いまの記事にあるかどうかは教えず、ランダムに8つだけ
     wiki.getPage(this.goal, { strict: this.o.strict }).then((gp) => {
       const box = m.el.querySelector('#fd-chips');
       if (!box) return;
-      const here = new Set(all.map((a) => a.dataset.t));
       const words = [...new Set(gp.links)].filter((t) => t !== this.cur && !this.hazards.has(t));
-      const both = words.filter((t) => here.has(t));
-      const pick = [...both.slice(0, 6), ...words.filter((t) => !here.has(t)).slice(0, 10 - Math.min(6, both.length))];
-      box.innerHTML = `<small>ピンの記事に出てくる言葉（タップでさがす）：</small>${pick.map((t) => `<button class="chip ${here.has(t) ? 'hit' : ''}" data-w="${esc(t)}">${esc(t)}</button>`).join('') || '<span class="muted">見つかりませんでした</span>'}`;
+      const pick = words.sort(() => Math.random() - 0.5).slice(0, 8);
+      box.innerHTML = `<small>ピンの記事に出てくる言葉（タップでさがす・この記事にあるとはかぎりません）：</small>${pick.map((t) => `<button class="chip" data-w="${esc(t)}">${esc(t)}</button>`).join('') || '<span class="muted">見つかりませんでした</span>'}`;
     }).catch(() => { const box = m.el.querySelector('#fd-chips'); if (box) box.innerHTML = ''; });
     m.el.addEventListener('click', (e) => {
       if (e.target.closest('[data-a=close]')) { m.close(); return; }
