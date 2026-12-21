@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <div id="app">
@@ -54,6 +54,7 @@
         </div>
         <div class="row">
           <button class="btn" data-go="howto">あそびかた</button>
+          <button class="btn icon fs-home" id="fs-btn" aria-label="文字の大きさ">Aa</button>
           <button class="btn icon" id="sound-btn" aria-label="音"></button>
         </div>
       </div>
@@ -73,6 +74,7 @@
             <option value="baby">全員 はじめて</option><option value="weak">全員 よわい</option><option value="normal">全員 ふつう</option><option value="strong">全員 つよい</option><option value="oni">全員 おに</option>
           </select>
         </div>
+        <label class="check"><input type="checkbox" id="com-auto"> 強さを自動で調整（勝つと1段強く、2回続けて負けると1段弱く）</label>
         <p class="muted small" id="com-desc"></p>
       </div>
       <div class="panel">
@@ -99,7 +101,7 @@
       <div class="board hidden" id="pl-board" data-play="standings"><div class="board-h" id="pl-board-h">LEADERBOARD</div><div id="pl-rivals"></div></div>
       <div class="crumbs" id="pl-crumbs" data-play="route"></div>
       <div class="art-wrap">
-        <h2 class="art-title"><span id="pl-title"></span><small id="pl-from"></small></h2>
+        <h2 class="art-title"><span id="pl-title"></span><small id="pl-from"></small><button class="fs-btn" id="pl-fs" aria-label="文字の大きさ">Aa</button></h2>
         <div class="article" id="article"></div>
         <div class="loading hidden" id="pl-loading"><div class="ball"></div></div>
       </div>
@@ -170,6 +172,8 @@
           <li><b>チーム戦（フォアサム）</b>：2人1組で1つのボールを交互に打ちます</li>
           <li><b>観戦</b>：部屋に「観戦」で入ると、みんなのプレイを実況つきで見られます</li>
           <li>電波が切れても、45秒以内に戻れば続きからプレイできます</li>
+          <li>待合室：「準備OK」ボタン、お題の候補3つから投票、メッセージの記録。ホストは名前をタップしてホストを渡したり退出させたりできます</li>
+          <li>観戦中に「この部屋に参加する」で、次のホールから参加できます</li>
         </ul>
         <h3>ハザードとクラブ</h3>
         <ul>
@@ -178,12 +182,19 @@
           <li><b>アイアン</b>：ゴールの記事からもリンクされているリンクを光らせる（打数なし・1回）</li>
           <li><b>パター</b>：ゴールへリンクしている記事を3つ教えてくれる（打数なし・1回）</li>
           <li>ブラウザの「戻る」も1打です。アプリを閉じても「続きから」で再開できます</li>
+          <li>アイアン・パターを使うと、査定ポイントが少し減ります（アイアン −10pt・パター −15pt）</li>
         </ul>
         <h3>そのほか</h3>
         <ul>
           <li><b>今日のホール</b>：毎日みんな同じお題。全国ランキングと、みんなのルート地図が見られます</li>
           <li><b>ジャンル別コース</b>：歴史・動物・食べ物など。難しさ（スロープ）つき</li>
           <li><b>ゴースト</b>：同じお題を前に回った人（や自分）のベスト記録と一緒に回ります</li>
+          <li><b>COM</b>：最大4人、強さ5段階と性格（大きな記事好き・慎重派・せっかち）を選べます。考えていることが吹き出しで見えます。「強さを自動で調整」もできます</li>
+          <li><b>リプレイ</b>：結果画面で、みんなの動きを時間の順に早送りで見られます</li>
+          <li><b>週間リーグ</b>：今日のホールの1週間の合計で順位がつきます</li>
+          <li><b>レベルと称号</b>：遊ぶほど経験値がたまって、ルーキー → プロ → レジェンドへ</li>
+          <li><b>みんなの平均</b>：たくさんの人が回ったお題は、パーがみんなの打数から決まります</li>
+          <li>お題えらびの「履歴・お気に入りから選ぶ」で、前に遊んだお題をもう一度。記事の「Aa」で文字を大きくできます</li>
           <li><b>みんなのコース</b>：自分でコースを作って公開できます</li>
           <li>終わったあとは、キャディの振り返りと最短ルートが見られます</li>
         </ul>
@@ -211,6 +222,7 @@
     <!-- 今日のホール・全国ランキング -->
     <section class="screen hidden" id="daily">
       <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>今日のホール</h2></header>
+      <div class="seg" id="dy-tabs"><button data-t="today" class="on">今日のランキング</button><button data-t="week">週間リーグ</button></div>
       <p class="sub center" id="dy-title"></p>
       <div id="dy-body"></div>
     </section>
@@ -234,6 +246,7 @@
       <header class="bar"><button class="btn icon" id="sp-leave" aria-label="もどる">‹</button><h2>観戦中</h2><span class="conn" id="sp-conn"></span></header>
       <div class="sp-topic" id="sp-topic"></div>
       <div class="board" id="sp-board"></div>
+      <button class="btn big primary" id="sp-join">この部屋に参加する（次のホールから）</button>
       <div class="panel"><div class="board-h">実況</div><ul class="commentary" id="sp-feed"></ul></div>
     </section>
 
@@ -253,21 +266,25 @@
         <h3>参加者</h3>
         <ul class="players" id="lb-players"></ul>
       </div>
+      <div class="panel hidden" id="lb-vote"></div>
       <div class="panel hidden" id="lb-stand"></div>
       <div class="panel" id="lb-host"></div>
       <div class="panel" id="lb-guest"></div>
       <p class="msg info" id="lb-msg"></p>
+      <button class="btn big ready hidden" id="lb-ready">準備OK</button>
       <button class="btn big primary hidden" id="lb-start">ティーオフ</button>
+      <div class="panel hidden" id="lb-chat"></div>
     </section>
 
   </div>
 
   <div class="intro hidden" id="intro"></div>
   <div class="countdown hidden" id="countdown"></div>
+  <div class="net-banner hidden" id="net-banner" role="status"></div>
   <div class="toast" id="toast"></div>
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=4"></script>
+  <script type="module" src="js/main.js?v=5"></script>
 </body>
 </html>

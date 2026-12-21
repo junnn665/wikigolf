@@ -1,6 +1,6 @@
 // キャディの振り返り（#16）とルートのリプレイ地図（#13）
-import * as wiki from './wiki.js';
-import { esc } from './util.js';
+import * as wiki from './wiki.js?v=5';
+import { esc } from './util.js?v=5';
 
 /**
  * 打ったルートをふり返って、近道があった所を教える

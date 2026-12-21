@@ -10,14 +10,14 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js';
-import { Play } from './play.js';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js';
-import { LEVELS, GENRES } from './topics.js';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js';
-import * as wiki from './wiki.js';
-import * as social from './social.js';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=5';
+import { Play } from './play.js?v=5';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=5';
+import { LEVELS, GENRES } from './topics.js?v=5';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=5';
+import * as wiki from './wiki.js?v=5';
+import * as social from './social.js?v=5';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=5';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -102,10 +102,31 @@ export class Online {
     $('lb-players').addEventListener('click', (e) => {
       const li = e.target.closest('li[data-pid]');
       if (!li || li.dataset.pid === PID || !this.R) return;
-      const p = (this.R.players || {})[li.dataset.pid];
-      if (!p) return;
-      if (this.isFriend(li.dataset.pid)) { toast(`${p.name} はフレンドです`); return; }
-      if (confirm(`${p.name} をフレンドに登録しますか？`)) { this.addFriend(li.dataset.pid, p.name); toast(`${p.name} をフレンドに登録しました`); this.renderLobby(); }
+      sfx.click();
+      this.playerMenu(li.dataset.pid);
+    });
+    $('lb-ready').addEventListener('click', () => {
+      sfx.click();
+      const me = this.me();
+      if (!me || !this.code) return;
+      NET.update(`${KEY(this.code)}/players/${PID}`, { ready: !me.ready }).catch(() => {});
+    });
+    $('sp-join').addEventListener('click', () => {
+      sfx.click();
+      const code = this.spec && this.spec.code;
+      if (!code) return;
+      this.stopWatch();
+      $('mp-code').value = code;
+      if (!myName()) { toast('なまえを入れて「入る」を押してね'); return; }
+      this.join(code);
+    });
+    $('lb-vote').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b || !this.R || !this.R.vote) return;
+      sfx.click();
+      if (b.dataset.vi != null) NET.set(`${KEY(this.code)}/vote/v/${PID}`, +b.dataset.vi).catch(() => {});
+      else if (b.dataset.a === 'decide') this.decideVote();
+      else if (b.dataset.a === 'cancel') NET.update(KEY(this.code), { vote: null }).catch(() => {});
     });
   }
 
@@ -150,6 +171,7 @@ export class Online {
     try {
       const R = await NET.get(KEY(code));
       if (!R || R.game !== 'wgolf') { ss.set('wg_room', null); if (!silent) $('mp-msg').textContent = 'その部屋は見つかりません'; return; }
+      if (R.kicked && R.kicked[PID]) { ss.set('wg_room', null); $('mp-msg').textContent = 'その部屋には入れません'; return; }
       const n = Object.entries(R.players || {}).filter(([id, p]) => p && p.online !== false && id !== PID).length;
       if (n >= MAX_PLAYERS && !(R.players || {})[PID]) { $('mp-msg').textContent = `満員です（${MAX_PLAYERS}人まで）`; return; }
       await this.enter(code, name, silent);
@@ -162,8 +184,9 @@ export class Online {
     const base = `${KEY(code)}/players/${PID}`;
     const old = await NET.get(base);
     const hcp = handicap();
-    if (old) await NET.update(base, { name: keepName && old.name ? old.name : name, online: true, hcp });
-    else await NET.set(base, { name, joined: NET.now(), online: true, round: -1, strokes: 0, hcp });
+    const lv = social.level().lv;
+    if (old) await NET.update(base, { name: keepName && old.name ? old.name : name, online: true, hcp, lv });
+    else await NET.set(base, { name, joined: NET.now(), online: true, round: -1, strokes: 0, hcp, lv });
     try { NET.onDisconnectSet(`${base}/online`, false); } catch { /* 無視 */ }
     if (this.unsub) this.unsub();
     this.unsub = NET.on(KEY(code), (v) => this.onRoom(v));
@@ -175,7 +198,7 @@ export class Online {
     const code = this.code;
     this.stopPlay();
     if (this.unsub) { this.unsub(); this.unsub = null; }
-    this.code = null; this.R = null;
+    this.code = null; this.R = null; this.chat = [];
     ss.set('wg_room', null);
     if (code && NET) {
       try { NET.cancelDisconnect(`${KEY(code)}/players/${PID}/online`); } catch { /* 無視 */ }
@@ -199,6 +222,16 @@ export class Online {
     if (!this.code) return;
     if (!v) { toast('部屋がなくなりました'); this.stopPlay(); this.code = null; ss.set('wg_room', null); this.app.show('home'); return; }
     this.R = v;
+    if (v.kicked && v.kicked[PID]) {
+      // ホストに退出させられた
+      this.stopPlay();
+      if (this.unsub) { this.unsub(); this.unsub = null; }
+      this.code = null; this.R = null;
+      ss.set('wg_room', null);
+      toast('ホストに部屋から退出させられました', 3500);
+      this.app.show('home');
+      return;
+    }
     const me = this.me();
     if (!me) {
       // 追い出された／データが消えた
@@ -259,6 +292,8 @@ export class Online {
     $('lb-players').innerHTML = ps.map(([id, p]) => {
       const tags = [];
       if (id === R.host) tags.push('ホスト');
+      else if (R.state !== 'playing' && p.ready) tags.push('準備OK');
+      if (p.lv) tags.push(`Lv${p.lv}`);
       if (R.mode === 'hcp') tags.push(`HC ${fmtHcp(typeof p.hcp === 'number' ? p.hcp : null)}`);
       if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
       return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(p.name)}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
@@ -277,7 +312,9 @@ export class Online {
           <p class="muted small" id="lb-mode-d"></p>
           <h3>ホール数</h3><div class="seg" id="lb-holes">${HOLES.map((h) => `<button data-h="${h}">${h}ホール</button>`).join('')}</div>
           <h3>制限時間</h3><div class="seg" id="lb-limit">${LIMITS.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</div>
-          <label class="check"><input type="checkbox" id="lb-showcur"> 相手がいま見ている記事を表示する</label>`;
+          <label class="check"><input type="checkbox" id="lb-showcur"> 相手がいま見ている記事を表示する</label>
+          <button class="btn" id="lb-mkvote" style="width:100%;margin-top:12px">お題の候補を3つ出して、みんなで投票</button>`;
+        $('lb-mkvote').onclick = () => { sfx.click(); this.makeVote(); };
         if (R.topic && R.topic.kind) Object.assign(this.topic, R.topic);
         let timer = 0;
         renderPicker($('lb-picker'), this.topic, (t) => {
@@ -307,6 +344,18 @@ export class Online {
         ${R.series && R.series.hole < R.series.holes ? `<p class="center"><b>HOLE ${R.series.hole} / ${R.series.holes} 終了</b>・次のホールを待っています</p>` : ''}`;
     }
     this.renderLobbyStand();
+    this.renderVote();
+    this.renderChat();
+    const ready = $('lb-ready');
+    const meP = this.me() || {};
+    ready.classList.toggle('hidden', host || R.state === 'playing');
+    ready.classList.toggle('on', !!meP.ready);
+    ready.textContent = meP.ready ? '準備OK！（取り消す）' : '準備OK';
+    const guests = ps.filter(([id, p]) => id !== R.host && p.online !== false);
+    const readyN = guests.filter(([, p]) => p.ready).length;
+    if (host && guests.length && readyN === guests.length && R.state !== 'playing') {
+      if (!this.allReadyToast) { this.allReadyToast = true; sfx.ping(); toast('みんな準備OK！ ティーオフしよう'); }
+    } else this.allReadyToast = false;
     const start = $('lb-start');
     const n = ps.filter(([, p]) => p.online !== false).length;
     if (R.state === 'playing') {
@@ -316,7 +365,7 @@ export class Online {
       start.classList.remove('hidden');
       start.disabled = false;
       start.textContent = this.seriesNext() ? `次のホールへ（${R.series.hole + 1} / ${R.series.holes}）` : 'ティーオフ';
-      $('lb-msg').textContent = n < 2 ? '友だちが入ってくるのを待っています…（1人でもスタートできます）' : `${n}人そろいました！「ティーオフ」を押そう`;
+      $('lb-msg').textContent = n < 2 ? '友だちが入ってくるのを待っています…（1人でもスタートできます）' : `${n}人そろいました！ 準備OK ${readyN}/${guests.length}人。「ティーオフ」を押そう`;
     } else {
       start.classList.add('hidden');
       $('lb-msg').textContent = 'ホストがティーオフするのを待っています…';
@@ -373,15 +422,19 @@ export class Online {
       const t = await finalize(this.topic);
       $('lb-msg').textContent = 'コースを下見中…（パーとハザード）';
       const prep = await prepareHole(t);
+      // みんなの記録でパーを直す（#20）
+      const stats = await social.topicStats({ ...t, hazardList: prep.hazards || [] });
+      const cp = social.crowdPar(prep, stats);
+      if (cp != null) prep.par = cp;
       const startAt = NET.now() + 7000;
       const lim = R.limit == null ? 300 : R.limit;
       const mode = R.mode || 'stroke';
       const active = Object.entries(R.players || {}).filter(([, p]) => p && p.online !== false).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0)).map(([id]) => id);
       const match = {
-        round, start: t.start, goal: t.goal, strict: !!t.strict, par: prep.par, exact: prep.exact, route: prep.route || null,
+        round, start: t.start, goal: t.goal, strict: !!t.strict, par: prep.par, exact: prep.exact, crowd: social.crowdText(stats) || null, crowdPar: cp != null, route: prep.route || null,
         hazards: prep.hazards, clubs: t.clubs !== false, startAt, limitAt: lim ? startAt + lim * 1000 : null, mode, hole: series.hole, holes: series.holes, series: series.id,
       };
-      const upd = { state: 'playing', round, series, topic: this.topicData(), teams: null };
+      const upd = { state: 'playing', round, series, topic: this.topicData(), teams: null, vote: null };
       if (mode === 'team') {
         match.teams = {}; match.order = {};
         for (let i = 0; i < active.length; i += 2) {
@@ -400,6 +453,7 @@ export class Online {
         Object.assign(upd, {
           [`players/${id}/round`]: round, [`players/${id}/strokes`]: 0, [`players/${id}/cur`]: t.start, [`players/${id}/path`]: [t.start],
           [`players/${id}/done`]: false, [`players/${id}/gaveUp`]: false, [`players/${id}/timeUp`]: false, [`players/${id}/ms`]: null,
+          [`players/${id}/ready`]: false, [`players/${id}/times`]: null, [`players/${id}/clubs`]: null,
         });
       }
       if (mode !== 'team') await NET.set(`${KEY(this.code)}/teams`, null).catch(() => {});
@@ -432,7 +486,7 @@ export class Online {
     const resumed = (src.path && src.path.length > 1) || src.done || src.gaveUp || (src.strokes || 0) > 0;
     let wait = m.startAt - NET.now();
     if (wait > 5600 && this.app.holeIntro) {
-      await this.app.holeIntro({ hole: m.hole || 1, total: m.holes || 1, start: m.start, goal: m.goal, par: m.par, exact: m.exact, hazards: m.hazards || [], ms: Math.min(2400, wait - 3400) });
+      await this.app.holeIntro({ hole: m.hole || 1, total: m.holes || 1, start: m.start, goal: m.goal, par: m.par, exact: m.exact, hazards: m.hazards || [], crowd: m.crowd, crowdPar: m.crowdPar, ms: Math.min(2400, wait - 3400) });
       wait = m.startAt - NET.now();
     }
     const n = Math.max(0, Math.min(3, Math.ceil((wait - 700) / 800)));
@@ -458,13 +512,13 @@ export class Online {
             const T = this.teamState(tid) || {};
             if (lastSeen[tid] !== T.strokes) { lastSeen[tid] = T.strokes; pulses[tid] = Date.now(); }
             const cur = (T.path || [m.start])[(T.path || [m.start]).length - 1];
-            return { id: tid, pid: (m.order[tid] || [])[0], name: this.teamName(m, tid), strokes: T.strokes || 0, cur: showCur ? cur : '？？？', done: T.done, gaveUp: T.gaveUp, ms: T.ms, pulse: Date.now() - (pulses[tid] || 0) < 900 };
+            return { id: tid, pid: (m.order[tid] || [])[0], name: this.teamName(m, tid), strokes: T.strokes || 0, cur: showCur ? cur : '？？？', done: T.done, gaveUp: T.gaveUp, ms: T.ms, clubs: T.clubs, pulse: Date.now() - (pulses[tid] || 0) < 900 };
           });
         }
         return this.fighters().filter((p) => p.id !== PID).map((p) => {
           if (lastSeen[p.id] !== p.strokes) { lastSeen[p.id] = p.strokes; pulses[p.id] = Date.now(); }
           const away = p.online === false && !p.done && !p.gaveUp;
-          return { id: p.id, name: away ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, ms: p.ms, hcp: typeof p.hcp === 'number' ? p.hcp : 0, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
+          return { id: p.id, name: away ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, ms: p.ms, clubs: p.clubs, hcp: typeof p.hcp === 'number' ? p.hcp : 0, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
         });
       },
       // 途中経過：モードに合わせた順位と点数
@@ -474,6 +528,7 @@ export class Online {
           me.id = team ? team.tid : PID;
           me.pid = team ? (m.order[team.tid] || [])[0] : PID;
           me.ms = play.done ? play.elapsed : null;
+          me.clubs = play.clubsUsed;
           const mp = this.me();
           me.hcp = mp && typeof mp.hcp === 'number' ? mp.hcp : 0;
         }
@@ -509,7 +564,7 @@ export class Online {
 
   /** 1打ごとに部屋へ書く内容（チーム戦なら相方とチームの記録も） */
   moveUpd(m, team, st, fin = false) {
-    const rec = { strokes: st.strokes, cur: st.cur, path: st.path.slice(-60) };
+    const rec = { strokes: st.strokes, cur: st.cur, path: st.path.slice(-60), times: (st.times || []).slice(-60).map((x) => Math.round(x)), log: (st.log || []).slice(-60), clubs: st.clubsUsed || {} };
     if (fin) Object.assign(rec, { done: st.done, gaveUp: st.gaveUp, timeUp: !!st.timeUp, ms: st.ms });
     const upd = {};
     const ids = team ? team.mem : [PID];
@@ -597,7 +652,7 @@ export class Online {
       if (!out[id]) out[id] = { sum: 0, parSum: 0, pt: 0, n: 0 };
       out[id].sum += holeScore({ d: r.done, s: r.strokes, p: m.par });
       out[id].parSum += m.par == null ? 4 : m.par;
-      out[id].pt += r.done ? ((rating(r.strokes, m.par, r.ms) || { pts: 0 }).pts) : 0;
+      out[id].pt += r.done ? ((rating(r.strokes, m.par, r.ms, true, r.clubs) || { pts: 0 }).pts) : 0;
       out[id].n++;
     }
     return out;
@@ -628,14 +683,14 @@ export class Online {
         const mine = !!(team && team.tid === tid);
         const src = mine && st ? st : (this.teamState(tid) || {});
         const path = src.path || [m.start];
-        return { id: tid, pid: m.order[tid][0], name: this.teamName(m, tid), me: mine, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.ms, cur: mine || showCur ? path[path.length - 1] : '？？？' };
+        return { id: tid, pid: m.order[tid][0], name: this.teamName(m, tid), me: mine, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.ms, clubs: src.clubsUsed || src.clubs, cur: mine || showCur ? path[path.length - 1] : '？？？' };
       });
     }
     return this.fighters().map((p) => {
       const mine = p.id === PID && st;
       const src = mine ? st : p;
       return {
-        id: p.id, name: p.name, me: p.id === PID, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.done ? src.ms : null,
+        id: p.id, name: p.name, me: p.id === PID, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.done ? src.ms : null, clubs: src.clubsUsed || src.clubs,
         cur: mine || showCur ? src.cur : '？？？', hcp: typeof p.hcp === 'number' ? p.hcp : 0, away: p.online === false && !p.done && !p.gaveUp,
       };
     });
@@ -651,7 +706,7 @@ export class Online {
     for (const r of rows) {
       const pr = prior[r.pid || r.id] || { sum: 0, parSum: 0, pt: 0, n: 0 };
       r.prior = pr;
-      r.pts = r.done ? ((rating(r.strokes, par, r.ms) || { pts: 0 }).pts) : null;
+      r.pts = r.done ? ((rating(r.strokes, par, r.ms, true, r.clubs) || { pts: 0 }).pts) : null;
       r.hole = r.done ? r.strokes : r.gaveUp ? P + 4 : r.strokes;
       r.total = pr.sum + r.hole;
       r.ptTotal = pr.pt + (r.pts || 0);
@@ -759,6 +814,7 @@ export class Online {
           id: tid, ids: m.order[tid], name: `${this.teamName(m, tid)}${mine ? '（あなたのチーム）' : ''}`, me: !!mine,
           strokes: st ? st.strokes : T.strokes || 0, done: st ? st.done : !!T.done, gaveUp: st ? st.gaveUp : !T.done, timeUp: st ? !st.done && !st.gaveUp : !T.done && !T.gaveUp,
           ms: st ? st.ms : T.ms, path: st ? st.path : T.path || [m.start],
+          times: st ? st.times : T.times || [], log: st ? st.log : T.log || [], clubs: st ? st.clubsUsed : T.clubs || {},
         };
       });
     } else {
@@ -770,6 +826,7 @@ export class Online {
           id: p.id, ids: [p.id], name: p.id === PID ? `${p.name}（あなた）` : p.name, me: p.id === PID, away,
           strokes: st ? st.strokes : p.strokes || 0, done: st ? st.done : !!p.done, gaveUp: st ? st.gaveUp : !p.done,
           timeUp: mine ? (!!myPlay.timeUp || (!st.done && !st.gaveUp)) : !away && (!!p.timeUp || (!p.done && !p.gaveUp)), ms: st ? st.ms : p.ms, path: st ? st.path : p.path || [m.start],
+          times: st ? st.times : p.times || [], log: st ? st.log : p.log || [], clubs: st ? st.clubsUsed : p.clubs || {},
         };
         if (m.mode === 'hcp') {
           row.hcp = typeof p.hcp === 'number' ? p.hcp : 0;
@@ -778,7 +835,7 @@ export class Online {
         return row;
       });
     }
-    const key = (r) => (m.mode === 'hcp' ? r.net : m.mode === 'pts' ? -((rating(r.strokes, par, r.ms) || { pts: 0 }).pts) : r.strokes);
+    const key = (r) => (m.mode === 'hcp' ? r.net : m.mode === 'pts' ? -((rating(r.strokes, par, r.ms, true, r.clubs) || { pts: 0 }).pts) : r.strokes);
     rows.sort((a, b) => (b.done - a.done) || (a.done ? (key(a) - key(b)) || ((a.ms || 0) - (b.ms || 0)) : 0));
     let rank = 0; let prev = null;
     rows.forEach((r, i) => {
@@ -800,8 +857,9 @@ export class Online {
     const topic = { start: m.start, goal: m.goal, par };
     if (mine) {
       const st = myState || { strokes: mine.strokes, done: mine.done, gaveUp: mine.gaveUp, path: mine.path, ms: mine.ms, log: [] };
-      this.app.addRecord({ mode: m.mode === 'team' ? 'team' : 'online', start: m.start, goal: m.goal, strokes: mine.strokes, done: mine.done, res, ms: mine.ms, par });
-      const rt = mine.done ? rating(mine.strokes, par, mine.ms) : null;
+      this.app.addRecord({ mode: m.mode === 'team' ? 'team' : 'online', start: m.start, goal: m.goal, strokes: mine.strokes, done: mine.done, res, ms: mine.ms, par, cl: mine.clubs || null });
+      social.addTopicStat({ ...topic, hazardList: m.hazards || [] }, { done: mine.done, strokes: mine.strokes });
+      const rt = mine.done ? rating(mine.strokes, par, mine.ms, true, mine.clubs) : null;
       NET.set(`${KEY(this.code)}/players/${PID}/card/r${m.round}`, { s: mine.strokes, d: !!mine.done, p: par, pt: rt ? rt.pts : 0 }).catch(() => {});
       social.addDex(st.path || []);
       if (m.mode !== 'team') social.saveGhost(topic, st);
@@ -822,18 +880,131 @@ export class Online {
       extra += `<div class="board-h" style="margin-top:16px">ROUND TOTAL ・ ${m.hole} / ${m.holes} HOLES</div><div class="card"><div class="card-h"><span>#</span><span>なまえ</span><span>H</span><span>${ptsMode ? 'pt' : '打'}</span><span>差</span></div>
         ${tr.map((t, i) => `<div class="card-r ${t.me ? 'meline' : ''}"><span class="no">${i + 1}</span><span class="tp">${esc(t.name)}</span><span>${t.n}</span><span class="s">${ptsMode ? t.pt : t.sum}</span><span>${fmtD(t.sum - t.parSum)}</span></div>`).join('')}</div>
         <p class="muted small">ギブアップ・時間切れのホールは「パー+4」で数えます</p>`;
+      if (m.hole >= m.holes) extra = this.roundFinal(m, rows, tr, ptsMode) + extra;
     }
     extra += this.app.resultExtras({ runs: rows.slice(0, 6).map((r) => ({ name: r.name.replace(/（.*?）/g, ''), path: r.path, me: r.me })), topic, prep: { par, exact: !!m.exact, route: m.route || null, hazards: m.hazards || [] }, st: myState });
     const lastHole = !multi || m.hole >= m.holes;
+    if (multi && lastHole && this.roundWin) { social.award(['champion']); this.roundWin = false; }
     this.app.showResult({
       title, en, sub, par, cls: res || (mine && mine.done ? 'win' : 'lose'), topic, rows, extra,
       buttons: [
         { label: lastHole ? '待合室にもどる' : (this.isHost() ? `次のホールへ（${m.hole + 1} / ${m.holes}）` : '待合室で次のホールを待つ'), cls: 'primary', fn: () => this.backToLobby(!lastHole) },
+        { label: 'リプレイ（みんなの動きを再生）', fn: () => this.app.openReplay(rows.map((r) => ({ name: r.name.replace(/（.*?）/g, ''), me: r.me, path: r.path, times: r.times, log: r.log, done: r.done })), { goal: m.goal }) },
         { label: '結果をシェア', fn: () => this.app.shareResult(this.app.shareText(topic, myState || mine || { done: false, path: [] })) },
+        this.app.favBtn({ start: m.start, goal: m.goal, hazardList: m.hazards || [] }),
         { label: '部屋から出る', cls: 'ghost', fn: () => this.leave() },
       ],
     });
     if (myState) this.app.fillReview(myState, topic, m.hazards || []);
+  }
+
+  /** ラウンドの最終結果：優勝者と、ホールごとのスコアカード（#11） */
+  roundFinal(m, rows, tr, ptsMode) {
+    const k = (t) => (ptsMode ? -t.pt : t.sum);
+    const champs = tr.filter((t) => k(t) === k(tr[0]));
+    const meT = tr.find((t) => t.me);
+    this.roundWin = !!(meT && champs.includes(meT) && tr.length > 1);
+    const rounds = [];
+    for (let r = m.series; r <= m.round; r++) rounds.push(r);
+    const cell = (id, r) => {
+      if (r === m.round) { const row = rows.find((x) => x.ids.includes(id)); return row ? (row.done ? row.strokes : 'GU') : '–'; }
+      const c = (((this.R.players || {})[id] || {}).card || {})[`r${r}`];
+      return c ? (c.d ? c.s : 'GU') : '–';
+    };
+    const people = rows.map((r) => ({ id: r.ids[0], name: r.name, me: r.me, t: tr.find((x) => x.name === r.name) || {} })).sort((a, b) => k(a.t) - k(b.t));
+    return `<div class="champ"><small>ROUND CHAMPION</small><b>${champs.map((c) => esc(c.name)).join('・')}</b><span>${m.holes}ホール ${ptsMode ? `${champs[0].pt}pt` : `${champs[0].sum}打（${fmtD(champs[0].sum - champs[0].parSum)}）`}${champs.length > 1 ? ' ・ 同率優勝' : ''}</span></div>
+      <div class="board-h" style="margin-top:12px">SCORECARD ・ ホールごとの打数</div>
+      <div class="sc-wrap"><table class="sc-table"><thead><tr><th>なまえ</th>${rounds.map((r, i) => `<th>${i + 1}</th>`).join('')}<th>計</th></tr></thead>
+      <tbody>${people.map((p) => `<tr class="${p.me ? 'me' : ''}"><td>${esc(p.name)}</td>${rounds.map((r) => `<td>${cell(p.id, r)}</td>`).join('')}<td><b>${ptsMode ? `${p.t.pt}pt` : p.t.sum}</b></td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  // ---------- 待合室：プレイヤーのメニュー（フレンド・ホストを渡す・退出させる）（#8） ----------
+  playerMenu(pid) {
+    const p = (this.R.players || {})[pid];
+    if (!p) return;
+    const host = this.isHost();
+    const fr = this.isFriend(pid);
+    const m = openModal(`<h2>${esc(p.name)}${p.lv ? `<small>Lv${p.lv} ${esc(social.levelTitle(p.lv))}</small>` : ''}</h2>
+      <div class="btns col">
+        ${fr ? '<p class="center muted">フレンドです</p>' : '<button class="btn primary" data-a="friend">フレンドに登録</button>'}
+        ${host ? '<button class="btn" data-a="host">ホストを渡す</button><button class="btn danger" data-a="kick">部屋から退出させる</button>' : ''}
+        <button class="btn ghost" data-a="close">閉じる</button></div>`);
+    m.el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      sfx.click();
+      const a = b.dataset.a;
+      m.close();
+      if (a === 'friend') { this.addFriend(pid, p.name); toast(`${p.name} をフレンドに登録しました`); this.renderLobby(); }
+      else if (a === 'host' && this.isHost()) { await NET.update(KEY(this.code), { host: pid }).catch(() => {}); this.pickerOn = false; toast(`${p.name} にホストを渡しました`); }
+      else if (a === 'kick' && this.isHost() && confirm(`${p.name} を部屋から退出させますか？`)) {
+        await NET.update(KEY(this.code), { [`players/${pid}`]: null, [`kicked/${pid}`]: NET.now() }).catch(() => {});
+        toast(`${p.name} を退出させました`);
+      }
+    });
+  }
+
+  // ---------- お題の投票（#7） ----------
+  async makeVote() {
+    if (!this.isHost()) return;
+    const kind = this.topic.kind;
+    if (!(LEVELS[kind] || kind === 'course' || kind === 'random')) { toast('「じぶんで」以外のお題の種類で使えます'); return; }
+    const cands = [];
+    for (let i = 0; i < 3; i++) {
+      let t = newTopic(kind, { genre: this.topic.genre });
+      if (kind === 'random') { try { const [a, b] = await wiki.randomTitles(2); t = { ...t, start: a, goal: b }; } catch { toast('ランダム記事を読みこめませんでした'); return; } }
+      if (cands.some((c) => c.start === t.start && c.goal === t.goal)) { i--; continue; }
+      cands.push({ start: t.start, goal: t.goal });
+    }
+    NET.update(KEY(this.code), { vote: { c: cands, v: null, t: NET.now() } }).catch(() => {});
+  }
+
+  voteCounts() {
+    const V = this.R && this.R.vote;
+    if (!V) return [];
+    const n = (V.c || []).map(() => 0);
+    for (const [id, i] of Object.entries(V.v || {})) if ((this.R.players || {})[id] && n[i] != null) n[i]++;
+    return n;
+  }
+
+  async decideVote() {
+    const V = this.R && this.R.vote;
+    if (!this.isHost() || !V) return;
+    const n = this.voteCounts();
+    const best = Math.max(...n);
+    const tops = n.map((x, i) => (x === best ? i : -1)).filter((i) => i >= 0);
+    const win = V.c[tops[Math.floor(Math.random() * tops.length)]];
+    Object.assign(this.topic, { start: win.start, goal: win.goal });
+    const td = this.topicData();
+    await NET.update(KEY(this.code), { vote: null, topic: td }).catch(() => {});
+    if (this.R) this.R.topic = td;  // 描き直しで古いお題にもどらないように
+    this.pickerOn = false;
+    this.renderLobby();
+    toast(`お題は「${win.start} → ${win.goal}」に決まりました`);
+  }
+
+  renderVote() {
+    const box = $('lb-vote');
+    const V = this.R && this.R.vote;
+    if (!V || this.R.state === 'playing') { box.classList.add('hidden'); return; }
+    const n = this.voteCounts();
+    const mine = (V.v || {})[PID];
+    const voters = Object.keys(V.v || {}).filter((id) => (this.R.players || {})[id]).length;
+    const all = Object.values(this.R.players || {}).filter((p) => p && p.online !== false).length;
+    box.classList.remove('hidden');
+    box.innerHTML = `<h3>お題の投票 <small>${voters} / ${all}人が投票</small></h3>
+      <div class="votes">${(V.c || []).map((c, i) => `<button class="vote ${mine === i ? 'on' : ''}" data-vi="${i}"><span><span class="k">TEE</span>${esc(c.start)}</span><span><span class="k pin">PIN</span>${esc(c.goal)}</span><b>${n[i]}票</b></button>`).join('')}</div>
+      ${this.isHost() ? '<div class="row" style="margin-top:8px"><button class="btn primary" data-a="decide">投票をしめきって決める</button><button class="btn ghost" data-a="cancel">やめる</button></div>' : '<p class="muted small center">ホストがしめきると、いちばん票が多いお題に決まります</p>'}`;
+  }
+
+  // ---------- チャットの記録（#5） ----------
+  renderChat() {
+    const box = $('lb-chat');
+    const list = (this.chat || []).slice(-30).reverse();
+    box.classList.toggle('hidden', !list.length);
+    if (!list.length) return;
+    const hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    box.innerHTML = `<h3>メッセージ <small>スタンプと言葉の記録</small></h3><ul class="chat">${list.map((c) => `<li class="${c.from === PID ? 'me' : ''}"><small>${hm(c.t)}</small><b>${esc(c.name)}</b><span>${esc(c.s)}</span></li>`).join('')}</ul>`;
   }
 
   backToLobby(next = false) {
@@ -938,7 +1109,9 @@ export class Online {
   openStamps() {
     if (!this.code) return;
     const mine = ls.json('wg_mystamps', []).filter((x) => typeof x === 'string' && x).slice(0, 6);
+    const recent = (this.chat || []).slice(-4).reverse();
     const m = openModal(`<h2>スタンプ<small>みんなの画面に表示されます</small></h2>
+      ${recent.length ? `<ul class="chat mini">${recent.map((c) => `<li class="${c.from === PID ? 'me' : ''}"><b>${esc(c.name)}</b><span>${esc(c.s)}</span></li>`).join('')}</ul>` : ''}
       <div class="stamps">${STAMPS.map((s) => `<button class="btn" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
       ${mine.length ? `<h3>最近つかった言葉</h3><div class="stamps mine">${mine.map((s) => `<button class="btn" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
       <label class="lbl" for="st-in">言葉を入れて送る（${STAMP_MAX}文字まで）</label>
@@ -978,7 +1151,13 @@ export class Online {
     for (const [id, e] of Object.entries(ev)) {
       if (this.seenEv.has(id)) continue;
       this.seenEv.add(id);
-      if (!e || now - (e.t || 0) > 8000) continue;
+      if (!e) continue;
+      this.chat = this.chat || [];
+      this.chat.push({ id, from: e.from, name: String(e.name || 'ななし').slice(0, 10), s: String(e.s || '').slice(0, STAMP_MAX), t: e.t || now });
+      this.chat.sort((a, b) => a.t - b.t);
+      if (this.chat.length > 60) this.chat.splice(0, this.chat.length - 60);
+      if (document.body.dataset.screen === 'lobby') this.renderChat();
+      if (now - (e.t || 0) > 8000) continue;
       const el = $('stamp-pop');
       const d = document.createElement('div');
       const text = String(e.s || '').slice(0, STAMP_MAX);
@@ -992,7 +1171,11 @@ export class Online {
       if (e.from !== PID) sfx.ping();
     }
     // 古いスタンプのおそうじ（ホスト）
-    if (this.isHost()) for (const [id, e] of Object.entries(ev)) if (e && now - (e.t || 0) > 60000) NET.remove(`${KEY(this.code)}/ev/${id}`).catch(() => {});
+    // 30分より古いものと、40件をこえた古いものを消す（あとから入った人もしばらくは読める）
+    if (this.isHost()) {
+      const es = Object.entries(ev).sort((a, b) => ((a[1] && a[1].t) || 0) - ((b[1] && b[1].t) || 0));
+      es.forEach(([id, e], i) => { if (!e || now - (e.t || 0) > 30 * 60000 || i < es.length - 40) NET.remove(`${KEY(this.code)}/ev/${id}`).catch(() => {}); });
+    }
   }
 
   // ---------- フレンド ----------

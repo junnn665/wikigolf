@@ -101,7 +101,7 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await click(p, '#com-list .com-row[data-i="0"] [data-v="baby"]');
     await click(p, '#com-list .com-row[data-i="1"] [data-v="oni"]');
     await click(p, '#com-list .com-row[data-i="2"] [data-v="weak"]');
-    ok(JSON.parse(await p.evaluate(() => localStorage.getItem('wg_coms'))).join() === 'baby,oni,weak', '1人ずつ強さを選べて保存される');
+    ok(JSON.parse(await p.evaluate(() => localStorage.getItem('wg_coms'))).map((c) => c.lv).join() === 'baby,oni,weak', '1人ずつ強さを選べて保存される');
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/4b-com-setup.png` });
     await click(p, '#setup-topic [data-k="custom"]');
     await p.fill('#pk-s', '日本');
@@ -172,7 +172,7 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok(true, 'スタンプが届く');
     await p.waitForTimeout(1300);
     await B.click('#pl-stamp');
-    await B.fill('#st-in', 'その記事うまいね！');
+    await B.locator('#st-in').pressSequentially('その記事うまいね！');
     await B.press('#st-in', 'Enter');
     await A.waitForFunction(() => document.getElementById('stamp-pop').textContent.includes('その記事うまいね！'), null, { timeout: 3000 });
     ok(true, '手入力のスタンプが届く');
@@ -209,9 +209,30 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await B.click('.modal [data-a="send"]');
     await A.waitForFunction(() => document.getElementById('stamp-pop').textContent.includes('もう1回やろう'), null, { timeout: 3000 });
     ok(true, '待合室でもスタンプが届く');
+    await A.waitForFunction(() => document.getElementById('lb-chat').textContent.includes('もう1回やろう'), null, { timeout: 3000 });
+    ok((await A.textContent('#lb-chat')).includes('その記事うまいね！'), 'メッセージの記録が待合室に残る');
+    // 準備OK
+    await B.click('#lb-ready');
+    await A.waitForFunction(() => document.getElementById('lb-players').textContent.includes('準備OK'), null, { timeout: 3000 });
+    ok((await A.textContent('#lb-msg')).includes('準備OK 1/1'), `ホストに準備OKが見える：${await A.textContent('#lb-msg')}`);
+    // 投票
+    await A.click('#lb-picker [data-k="easy"]');
+    await A.click('#lb-mkvote');
+    await B.waitForSelector('#lb-vote .vote', { timeout: 3000 });
+    await B.click('#lb-vote .vote[data-vi="2"]');
+    await A.click('#lb-vote .vote[data-vi="2"]');
+    await A.waitForFunction(() => document.querySelector('#lb-vote .vote[data-vi="2"] b').textContent === '2票', null, { timeout: 3000 });
+    const cand = (await A.textContent('#lb-vote .vote[data-vi="2"]')).replace(/TEE|PIN|\d票/g, '|').split('|').filter(Boolean);
+    await A.click('#lb-vote [data-a="decide"]');
+    await B.waitForFunction((g) => document.getElementById('lb-guest').textContent.includes(g), cand[1], { timeout: 3000 });
+    ok(true, `投票でお題が決まる：${cand.join(' → ')}`);
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/7b-lobby2.png` });
+    await A.click('#lb-picker [data-k="custom"]');
     // フレンド登録
     await B.evaluate(() => { window.confirm = () => true; });
     await B.click('#lb-players li[data-pid="alice"]');
+    ok(!(await B.isVisible('.modal [data-a="kick"]')), 'ゲストには「退出させる」が出ない');
+    await B.click('.modal [data-a="friend"]');
     ok(await B.evaluate(() => JSON.parse(localStorage.getItem('wg_friends') || '[]').some((f) => f.pid === 'alice')), 'フレンドに登録できる');
     // 招待（ボブ → アリス）
     await B.click('#lb-invite');
@@ -363,6 +384,104 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok((await B.textContent('.res-sub')).includes('3打'), `チーム戦の結果：${await B.textContent('.res-sub')}`);
     await C.waitForFunction(() => document.getElementById('sp-feed').textContent.includes('カップイン'), null, { timeout: 5000 });
     ok(true, '観戦：カップインの実況');
+    ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
+    await ctx.close();
+  }
+  // ---------- 第3弾：リプレイ・COMの思考・履歴・週間リーグ・レベル・文字・キック・観戦から参加 ----------
+  {
+    const ctx = await b.newContext({ viewport: { width: 1200, height: 820 } });
+    await setup(ctx);
+    const p = await ctx.newPage();
+    const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
+    await p.goto(`${BASE}/tests/online.html?n=3`);
+    await p.waitForTimeout(800);
+    const A = p.frame({ url: /pid=alice/ });
+    const B = p.frame({ url: /pid=bob/ });
+    const C = p.frame({ url: /pid=carol/ });
+    // COM：性格・思考・リプレイ
+    await A.evaluate(() => localStorage.setItem('wg_name', 'アリス'));
+    await A.click('[data-go="setup-com"]');
+    await A.selectOption('#com-list select[data-st="0"]', 'hub');
+    ok(JSON.parse(await A.evaluate(() => localStorage.getItem('wg_coms')))[0].st === 'hub', 'COMの性格を選べる');
+    await A.click('#setup-topic [data-k="custom"]');
+    await A.fill('#pk-s', '日本');
+    await A.fill('#pk-g', 'サメ');
+    await A.click('#setup-start');
+    await A.waitForSelector('#play:not(.hidden)', { timeout: 10000 });
+    await A.waitForSelector('#pl-rivals .think', { timeout: 8000 });
+    ok(true, `COMの思考が見える：${await A.textContent('#pl-rivals .think')}`);
+    ok((await A.textContent('#pl-rivals')).includes('大物'), 'COMの名前に性格');
+    // 文字の大きさ
+    await A.click('#pl-fs');
+    ok(await A.evaluate(() => document.body.dataset.fs) === '1', '文字を大きくできる');
+    {
+      const w = await ctx.newPage();
+      await w.goto(`${BASE}/index.html?pid=wide`);
+      await w.click('[data-go="setup-com"]');
+      await w.click('#setup-topic [data-k="custom"]');
+      await w.fill('#pk-s', '日本'); await w.fill('#pk-g', 'サメ');
+      await w.click('#setup-start');
+      await w.waitForSelector('#play:not(.hidden) #pl-rivals .lb', { timeout: 10000 });
+      ok(await w.evaluate(() => getComputedStyle(document.getElementById('pl-board')).gridArea.startsWith('board')), '横長の画面ではリーダーボードが横');
+      if (SHOTS) await w.screenshot({ path: `${SHOTS}/10-wide.png` });
+      await w.close();
+    }
+    await A.click('#pl-fs'); await A.click('#pl-fs');
+    // キャディ：ピンの言葉
+    await A.click('[data-play="find"]');
+    await A.waitForSelector('#fd-chips .chip', { timeout: 5000 });
+    await A.click('#fd-chips .chip');
+    ok((await A.inputValue('#fd-q')).length > 0, `キャディにピンの言葉：${await A.textContent('#fd-chips')}`);
+    await A.click('.modal [data-a="close"]');
+    for (const t of ['寿司', '魚', 'サメ']) { await A.waitForSelector(linkT(t)); await A.click(linkT(t)); }
+    await A.waitForSelector('#result:not(.hidden)', { timeout: 60000 });
+    await A.click('#res-btns button:has-text("リプレイ")');
+    await A.waitForSelector('.rp-list li', { timeout: 3000 });
+    await p.waitForTimeout(1200);
+    ok((await A.textContent('.rp-list')).includes('あなた'), `リプレイが動く：${(await A.textContent('#rp-clock'))}`);
+    await A.click('.modal [data-a="close"]');
+    await A.click('#res-btns button:has-text("お気に入り")');
+    ok(await A.evaluate(() => JSON.parse(localStorage.getItem('wg_favs')).length === 1), 'お題をお気に入りにできる');
+    // 履歴・お気に入りから選ぶ
+    await A.click('#res-btns .btn.ghost');
+    ok(/Lv\d+/.test(await A.textContent('#home-hcp')), `ホームにレベル：${await A.textContent('#home-hcp')}`);
+    await A.click('[data-go="setup-solo"]');
+    await A.click('#setup-topic [data-k="easy"]');
+    await A.click('#setup-topic [data-a="hist"]');
+    await A.waitForSelector('.hs-pick');
+    await A.click('.hs-pick');
+    ok(await A.inputValue('#pk-g') === 'サメ', '履歴からお題を選べる');
+    await A.click('#setup .btn.icon');
+    // 週間リーグ
+    await A.click('[data-go="daily-board"]');
+    await A.click('#dy-tabs [data-t="week"]');
+    await A.waitForFunction(() => !document.getElementById('dy-body').textContent.includes('読みこみ中'), null, { timeout: 5000 });
+    ok((await A.textContent('#dy-body')).includes('今週'), '週間リーグが見られる');
+    await A.click('#daily .btn.icon');
+    // キック・観戦から参加
+    await A.click('[data-go="online"]');
+    await A.click('#mp-create');
+    await A.waitForFunction(() => /^\d{4}$/.test(document.getElementById('lb-tiles').textContent.trim()));
+    const code = (await A.textContent('#lb-tiles')).trim();
+    await B.click('[data-go="online"]'); await B.fill('#mp-name', 'ボブ'); await B.fill('#mp-code', code); await B.click('#mp-join');
+    await A.waitForFunction(() => document.querySelectorAll('#lb-players li').length === 2);
+    await A.evaluate(() => { window.confirm = () => true; });
+    await A.click('#lb-players li[data-pid="bob"]');
+    await A.click('.modal [data-a="kick"]');
+    await B.waitForSelector('#home:not(.hidden)', { timeout: 4000 });
+    ok(true, 'ホストは退出させられる');
+    await C.click('[data-go="online"]'); await C.fill('#mp-name', 'キャロル'); await C.fill('#mp-code', code); await C.click('#mp-watch');
+    await C.waitForSelector('#spectate:not(.hidden)');
+    await C.click('#sp-join');
+    await C.waitForSelector('#lobby:not(.hidden)', { timeout: 4000 });
+    ok(true, '観戦から参加できる');
+    await A.waitForFunction(() => document.getElementById('lb-players').textContent.includes('キャロル'), null, { timeout: 3000 });
+    ok(/Lv\d/.test(await A.textContent('#lb-players')), '待合室にレベル');
+    await A.click('#lb-players li[data-pid="carol"]');
+    await A.click('.modal [data-a="host"]');
+    await C.waitForSelector('#lb-host:not(.hidden)', { timeout: 3000 });
+    ok(true, 'ホストを渡せる');
     ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
     await ctx.close();
   }

@@ -1,10 +1,13 @@
 // ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
-import { ls, PID, myName, esc, toast, sfx } from './util.js';
-import { NET, ensureNet, hashKey, top } from './cloud.js';
+import { ls, PID, myName, esc, toast, sfx } from './util.js?v=5';
+import { NET, ensureNet, hashKey, top } from './cloud.js?v=5';
+import { dailyKey } from './topics.js?v=5';
 
 const GHOSTS = 'rooms/wgolf-ghosts';
 const DAILY = 'rooms/wgolf-daily';
 const COURSES = 'rooms/wgolf-courses';
+const STATS = 'rooms/wgolf-stats';
+const withTimeout = (p, ms, d = null) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(d), ms))]);
 const topicKey = (t) => hashKey(`${t.start}|${t.goal}|${(t.hazardList || []).join(',')}`);
 
 // ---------------- ゴースト ----------------
@@ -221,3 +224,105 @@ export function holeBadges({ st, par, exact, hazards, clubs, mode, res, comLevel
   if (dn >= 500) ids.push('dex500');
   return award(ids);
 }
+
+// ---------------- 週間リーグ（#17） ----------------
+/** 今週（月曜から今日まで）の今日のホールの合計。来なかった日は +5 */
+export async function weeklyBoard(today = new Date()) {
+  if (!(await ensureNet())) return null;
+  const dow = (today.getDay() + 6) % 7; // 月曜=0
+  const days = [];
+  for (let i = dow; i >= 0; i--) { const d = new Date(today); d.setDate(today.getDate() - i); days.push(dailyKey(d)); }
+  const boards = await Promise.all(days.map((d) => NET.get(`${DAILY}/${d}`).catch(() => null)));
+  const ppl = {};
+  boards.forEach((b) => {
+    for (const [pid, e] of Object.entries(b || {})) {
+      if (!e || typeof e !== 'object') continue;
+      const p = ppl[pid] || (ppl[pid] = { pid, name: e.name || 'ななし', days: 0, score: 0, strokes: 0, cups: 0 });
+      p.days++;
+      p.name = e.name || p.name;
+      const par = e.par == null ? 4 : e.par;
+      p.score += e.done ? e.strokes - par : 5;
+      if (e.done) { p.cups++; p.strokes += e.strokes; }
+    }
+  });
+  const list = Object.values(ppl).map((p) => ({ ...p, total: p.score + 5 * (days.length - p.days) }));
+  list.sort((a, b) => a.total - b.total || b.days - a.days);
+  return { list, days };
+}
+
+// ---------------- レベルと称号（#18） ----------------
+const TITLES = [[1, 'ルーキー'], [5, 'アマチュア'], [10, 'セミプロ'], [20, 'プロ'], [30, 'ツアープロ'], [45, 'マスター'], [60, 'レジェンド']];
+export const levelTitle = (lv) => TITLES.filter(([n]) => lv >= n).pop()[1];
+const needXp = (lv) => 50 + lv * 25;
+export function level(total = +(ls.get('wg_xp') || 0)) {
+  let lv = 1; let x = total;
+  while (x >= needXp(lv) && lv < 99) { x -= needXp(lv); lv++; }
+  return { lv, xp: x, next: needXp(lv), total, title: levelTitle(lv) };
+}
+/** 1ホールでもらえる経験値 */
+export function holeXp({ done, pts = 0, res = null }) {
+  let x = 5;
+  if (done) x += 10 + Math.round(pts / 10);
+  if (res === 'win') x += 15;
+  return x;
+}
+export function addXp(n) {
+  const before = level();
+  ls.set('wg_xp', String(before.total + Math.max(0, Math.round(n))));
+  const after = level();
+  if (after.lv > before.lv) {
+    setTimeout(() => { sfx.goal(); toast(`レベルアップ！ Lv${after.lv}${after.title !== before.title ? `「${after.title}」に昇格` : ''}`, 3500); }, 3200);
+  }
+  return after;
+}
+export const hasXp = () => ls.get('wg_xp') != null;
+
+// ---------------- お題の履歴とお気に入り（#19） ----------------
+const tk = (t) => `${t.start}→${t.goal}`;
+export const favs = () => { const v = ls.json('wg_favs', []); return Array.isArray(v) ? v.filter((f) => f && f.start && f.goal) : []; };
+export const isFav = (t) => favs().some((f) => tk(f) === tk(t));
+export function toggleFav(t) {
+  const list = favs();
+  const on = !list.some((f) => tk(f) === tk(t));
+  const next = on ? [{ start: t.start, goal: t.goal, hazardList: t.hazardList || [], t: Date.now() }, ...list] : list.filter((f) => tk(f) !== tk(t));
+  ls.setJson('wg_favs', next.slice(0, 50));
+  return on;
+}
+/** 最近あそんだお題（同じものは1つ） */
+export function topicHistory(n = 20) {
+  const seen = new Set();
+  const out = [];
+  for (const r of ls.json('wg_records', [])) {
+    if (!r || !r.start || !r.goal || seen.has(tk(r))) continue;
+    seen.add(tk(r));
+    out.push({ start: r.start, goal: r.goal, strokes: r.strokes, done: r.done, t: r.t });
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+// ---------------- お題のむずかしさ（みんなの打数）（#20） ----------------
+export async function topicStats(topic, { timeout = 1500 } = {}) {
+  try {
+    if (!(await withTimeout(ensureNet(), timeout, false))) return null;
+    return await withTimeout(NET.get(`${STATS}/${topicKey(topic)}`), timeout, null);
+  } catch { return null; }
+}
+export async function addTopicStat(topic, st) {
+  try {
+    if (!(await ensureNet())) return;
+    await NET.tx(`${STATS}/${topicKey(topic)}`, (cur) => {
+      const c = cur || {};
+      return { n: (c.n || 0) + 1, done: (c.done || 0) + (st.done ? 1 : 0), sum: (c.sum || 0) + (st.done ? st.strokes : 0), t: Date.now() };
+    });
+  } catch { /* 無視 */ }
+}
+/** みんなの平均（カップインした人）。少ないうちは null */
+export const crowdAvg = (stats) => (stats && stats.done >= 3 ? stats.sum / stats.done : null);
+/** パーの見積もりを、みんなの記録で直す（最短が証明ずみなら直さない） */
+export function crowdPar(prep, stats) {
+  if (!stats || !(stats.done >= 8) || prep.exact) return null;
+  const avg = stats.sum / stats.done;
+  return Math.max(1, Math.min(6, Math.round(avg)));
+}
+export const crowdText = (stats) => { const a = crowdAvg(stats); return a == null ? '' : `みんなの平均 ${a.toFixed(1)}打（${stats.done}人）`; };

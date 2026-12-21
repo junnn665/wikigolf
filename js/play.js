@@ -1,7 +1,7 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
-import * as wiki from './wiki.js';
-import { $, esc, toast, sfx, openModal, fmtTime } from './util.js';
-import { toPar, scoreName } from './golf.js';
+import * as wiki from './wiki.js?v=5';
+import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=5';
+import { toPar, scoreName } from './golf.js?v=5';
 
 let current = null;
 // ブラウザの「戻る」は1打戻る扱い（#4）
@@ -169,7 +169,7 @@ export class Play {
       const tp = String(r.tp || '');
       return `<div class="lb ${r.me ? 'me' : ''} ${r.ghost ? 'ghost' : ''} ${r.done ? 'done' : ''} ${r.gaveUp ? 'out' : ''} ${r.pulse ? 'pulse' : ''}">
         <span class="pos">${esc(r.pos)}</span>
-        <span class="nm">${r.me ? `<b>${esc(r.name || 'あなた')}</b>` : esc(r.name)}<small>${r.done ? 'CUP IN' : r.gaveUp ? (r.away ? '一時退出' : 'ギブアップ') : r.cur ? esc(r.cur) : ''}</small></span>
+        <span class="nm">${r.me ? `<b>${esc(r.name || 'あなた')}</b>` : esc(r.name)}<small>${r.done ? 'CUP IN' : r.gaveUp ? (r.away ? '一時退出' : 'ギブアップ') : `${r.cur ? esc(r.cur) : ''}${r.think ? `<i class="think"> 💭${esc(r.think)}</i>` : ''}`}</small></span>
         <span class="st">${esc(r.st)}</span>
         <span class="tp ${tp.startsWith('−') ? 'under' : ''}">${esc(tp)}</span></div>`;
     }).join('');
@@ -385,6 +385,7 @@ export class Play {
     const m = openModal(`<h2>キャディ<small>記事の中のリンクを言葉でさがして、その場所へ移動します（打数はふえません）</small></h2>
       <label class="lbl" for="fd-q">さがす言葉</label>
       <input id="fd-q" class="inp" placeholder="ことばを入れてね" autocomplete="off">
+      <div class="fd-chips" id="fd-chips"><small>ピンの記事に出てくる言葉：</small><span class="muted">調べています…</span></div>
       <ul class="fd-list" id="fd-list"></ul>
       <div class="btns"><button class="btn ghost" data-a="close">閉じる</button></div>`);
     const q = m.el.querySelector('#fd-q');
@@ -404,8 +405,20 @@ export class Play {
     q.addEventListener('input', draw);
     draw();
     setTimeout(() => q.focus(), 50);
+    // ピンの記事に出てくる言葉のうち、いまの記事にもリンクがあるものを先に（#12）
+    wiki.getPage(this.goal, { strict: this.o.strict }).then((gp) => {
+      const box = m.el.querySelector('#fd-chips');
+      if (!box) return;
+      const here = new Set(all.map((a) => a.dataset.t));
+      const words = [...new Set(gp.links)].filter((t) => t !== this.cur && !this.hazards.has(t));
+      const both = words.filter((t) => here.has(t));
+      const pick = [...both.slice(0, 6), ...words.filter((t) => !here.has(t)).slice(0, 10 - Math.min(6, both.length))];
+      box.innerHTML = `<small>ピンの記事に出てくる言葉（タップでさがす）：</small>${pick.map((t) => `<button class="chip ${here.has(t) ? 'hit' : ''}" data-w="${esc(t)}">${esc(t)}</button>`).join('') || '<span class="muted">見つかりませんでした</span>'}`;
+    }).catch(() => { const box = m.el.querySelector('#fd-chips'); if (box) box.innerHTML = ''; });
     m.el.addEventListener('click', (e) => {
       if (e.target.closest('[data-a=close]')) { m.close(); return; }
+      const chip = e.target.closest('[data-w]');
+      if (chip) { q.value = chip.dataset.w; draw(); return; }
       const li = e.target.closest('li[data-i]');
       if (!li) return;
       const a = all[+li.dataset.i];

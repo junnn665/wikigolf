@@ -1,7 +1,8 @@
 // お題えらびの部品（ひとり／COM の設定画面と、フレンド対戦の待合室で使う）
-import * as wiki from './wiki.js';
-import { makePair, LEVELS, GENRES } from './topics.js';
-import { esc, sfx, toast, ls } from './util.js';
+import * as wiki from './wiki.js?v=5';
+import { makePair, LEVELS, GENRES } from './topics.js?v=5';
+import { esc, sfx, toast, ls, openModal } from './util.js?v=5';
+import { favs, topicHistory, toggleFav, isFav } from './social.js?v=5';
 
 export const KINDS = [
   ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['course', 'ジャンル別コース'], ['random', 'ランダム記事'], ['custom', 'じぶんで'],
@@ -42,6 +43,7 @@ export function renderPicker(el, t, onChange = () => {}) {
   const draw = () => {
     el.innerHTML = `<h3>お題</h3>
       <div class="seg wrap kinds">${KINDS.map(([k, n]) => `<button data-k="${k}" class="${t.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <button class="btn small hist-btn" data-a="hist">☆ 履歴・お気に入りから選ぶ</button>
       ${t.kind === 'course' ? `<div class="genres">${Object.entries(GENRES).map(([k, g]) => `<button data-g="${k}" class="${t.genre === k ? 'on' : ''}">${esc(g.name)}<small>SLOPE ${g.slope}</small></button>`).join('')}</div>` : ''}
       ${t.kind === 'custom' ? `
         <div class="custom">
@@ -101,6 +103,12 @@ export function renderPicker(el, t, onChange = () => {}) {
     } else if (b.dataset.a === 'roll') {
       if (t.kind === 'random') { b.disabled = true; await rollRandom(t); } else Object.assign(t, freshPair(t));
       draw(); onChange(t);
+    } else if (b.dataset.a === 'hist') {
+      pickFromHistory((p) => {
+        Object.assign(t, { kind: 'custom', start: p.start, goal: p.goal });
+        if ((p.hazardList || []).length) { t.hazards = true; t.hazardList = p.hazardList; } else delete t.hazardList;
+        draw(); onChange(t);
+      });
     } else if (b.dataset.a === 'swap') {
       [t.start, t.goal] = [t.goal, t.start];
       draw(); onChange(t);
@@ -108,6 +116,28 @@ export function renderPicker(el, t, onChange = () => {}) {
   };
   draw();
   return { redraw: draw };
+}
+
+/** 履歴とお気に入りのお題から選ぶ（#19） */
+function pickFromHistory(onPick) {
+  const m = openModal('<div id="hs-body"></div><div class="btns"><button class="btn ghost" data-a="close">閉じる</button></div>');
+  const draw = () => {
+    const fv = favs();
+    const hs = topicHistory(20);
+    const row = (x, i, src) => `<li><button class="hs-pick" data-src="${src}" data-i="${i}"><span>${esc(x.start)} → ${esc(x.goal)}</span>${x.strokes != null ? `<small>${x.done ? `${x.strokes}打` : 'GU'}</small>` : ''}</button><button class="hs-star ${isFav(x) ? 'on' : ''}" data-star="${src}" data-i="${i}" aria-label="お気に入り">${isFav(x) ? '★' : '☆'}</button></li>`;
+    m.el.querySelector('#hs-body').innerHTML = `<h2>お題を選ぶ</h2>
+      <h3>★ お気に入り</h3>${fv.length ? `<ul class="hs-list">${fv.map((x, i) => row(x, i, 'f')).join('')}</ul>` : '<p class="muted small">☆を押すとお気に入りに入ります</p>'}
+      <h3>最近あそんだお題</h3>${hs.length ? `<ul class="hs-list">${hs.map((x, i) => row(x, i, 'h')).join('')}</ul>` : '<p class="muted small">まだありません</p>'}`;
+    m.lists = { f: fv, h: hs };
+  };
+  draw();
+  m.el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-a=close]')) { m.close(); return; }
+    const st = e.target.closest('[data-star]');
+    if (st) { sfx.click(); toggleFav(m.lists[st.dataset.star][+st.dataset.i]); draw(); return; }
+    const pk = e.target.closest('.hs-pick');
+    if (pk) { sfx.click(); m.close(); onPick(m.lists[pk.dataset.src][+pk.dataset.i]); }
+  });
 }
 
 async function rollRandom(t) {

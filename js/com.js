@@ -4,8 +4,8 @@
 //  2. 「ゴールにリンクしている記事」へのリンクがあればそこへ
 //  3. なければ、ゴールの記事に出てくる言葉や、なんでもつながる大きな記事（日本・アメリカ合衆国…）へ
 // つよいほど、先読み（候補の記事のリンクを調べる）をして、まちがいが少なくなる
-import * as wiki from './wiki.js';
-import { sleep, pick } from './util.js';
+import * as wiki from './wiki.js?v=5';
+import { sleep, pick } from './util.js?v=5';
 
 export const COM_LEVELS = {
   baby: { name: 'はじめて', icon: '🐤', see: 0.45, useBack: 0.15, look: 0, wait: [8000, 13000], maxHops: 12, desc: 'ゴールが見えても気づかないことが多い' },
@@ -15,19 +15,36 @@ export const COM_LEVELS = {
   oni: { name: 'おに', icon: '👹', see: 1, useBack: 1, look: 16, wait: [2200, 3800], maxHops: 14, desc: 'たくさん先読みして、打つのも速い' },
 };
 export const COM_ORDER = ['baby', 'weak', 'normal', 'strong', 'oni'];
+/** COMの性格（強さとは別のクセ） */
+export const COM_STYLES = {
+  balanced: { name: 'バランス', short: '', desc: 'ふつうに考える' },
+  hub: { name: '大きな記事好き', short: '大物', desc: '日本・アメリカ合衆国など大きな記事を経由したがる' },
+  careful: { name: '慎重派', short: '慎重', desc: 'じっくり先読みするが、打つのはおそい' },
+  speedy: { name: 'せっかち', short: '速攻', desc: 'すぐ打つが、先読みが浅い' },
+};
+export const COM_STYLE_ORDER = ['balanced', 'hub', 'careful', 'speedy'];
 export const MAX_COMS = 4;
 /** COMの名前（ひとりなら「COM（つよい）」、複数なら「COM A（つよい）」） */
-export const comName = (level, i = 0, n = 1) => `COM${n > 1 ? ` ${'ABCDEFGH'[i]}` : ''}（${(COM_LEVELS[level] || COM_LEVELS.normal).name}）`;
+export const comName = (level, i = 0, n = 1, style = 'balanced') => {
+  const st = COM_STYLES[style] && COM_STYLES[style].short;
+  return `COM${n > 1 ? ` ${'ABCDEFGH'[i]}` : ''}（${(COM_LEVELS[level] || COM_LEVELS.normal).name}${st ? `・${st}` : ''}）`;
+};
 
 const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華人民共和国', 'イギリス', 'フランス', 'ドイツ', '日本語', 'ヨーロッパ',
   '第二次世界大戦', '20世紀', '21世紀', '江戸時代', '明治', '昭和', '平成', '世界', '動物', '植物', '科学', '歴史', '文化', '食品', '生物',
   'テレビ', 'アニメ', '漫画', '音楽', '映画', 'スポーツ', '宗教', '哲学', '数学', '物理学', '化学', '地理学', '人間', 'インターネット'];
 
 export class Com {
-  constructor({ start, goal, level = 'normal', strict = false, hazards = [], resume = null, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
+  constructor({ start, goal, level = 'normal', style = 'balanced', strict = false, hazards = [], resume = null, onMove = () => {}, onFinish = () => {}, rand = Math.random }) {
     Object.assign(this, { start: wiki.norm(start), goal: wiki.norm(goal), strict, onMove, onFinish, rand });
     this.hazards = new Set(hazards || []);
-    this.lv = COM_LEVELS[level] || COM_LEVELS.normal;
+    const base = COM_LEVELS[level] || COM_LEVELS.normal;
+    this.style = COM_STYLES[style] ? style : 'balanced';
+    // 性格で先読みの深さと考える時間を変える
+    const k = { careful: [4, 1.35], speedy: [-2, 0.6], hub: [0, 1], balanced: [0, 1] }[this.style];
+    this.lv = { ...base, look: Math.max(0, base.look + k[0]), wait: base.wait.map((w) => Math.round(w * k[1])) };
+    this.times = resume && Array.isArray(resume.times) ? [...resume.times] : [];
+    this.think = '';
     this.level = level;
     this.path = resume && resume.path && resume.path.length ? [...resume.path] : [this.start];
     this.strokes = resume ? resume.strokes || 0 : 0;
@@ -63,7 +80,9 @@ export class Com {
     if (!this.back) await this.prepare();
     if (this.done || this.gaveUp) { if (!this.stopped) this.onFinish(this); return; }
     const [a, b] = this.lv.wait;
+    this.t0 = Date.now() - (this.times.length ? this.times[this.times.length - 1] : 0);
     while (!this.stopped && !this.done) {
+      this.think = this.strokes === 0 ? 'コースを下見中…' : '考え中…';
       if (this.strokes >= this.lv.maxHops) { this.gaveUp = true; break; }
       let page;
       try { page = await wiki.getPage(this.cur, { strict: this.strict }); } catch { await this.wait(1500); continue; }
@@ -75,12 +94,14 @@ export class Com {
       try { landed = (await wiki.getPage(next, { strict: this.strict })).title; } catch { /* そのまま */ }
       this.strokes++;
       this.path.push(landed);
+      this.times.push(Date.now() - this.t0);
       if (landed === this.goal || this.aliases.has(next)) {
         this.path[this.path.length - 1] = this.goal;
         this.done = true;
       }
       this.onMove(this);
     }
+    this.think = '';
     if (!this.stopped) this.onFinish(this);
   }
 
@@ -91,28 +112,33 @@ export class Com {
     if (!L.length) return null;
     // 1. ゴールが見えている
     const hit = L.find((t) => t === this.goal || this.aliases.has(t));
-    if (hit && this.rand() < lv.see) return hit;
+    if (hit && this.rand() < lv.see) { this.think = 'ピンが見えた！'; return hit; }
     // 2. ゴールにリンクしている記事
     const near = L.filter((t) => this.back.has(t));
     if (near.length && this.rand() < lv.useBack) {
       const both = near.filter((t) => this.goalLinks.has(t));
-      return pick(both.length ? both : near, this.rand);
+      const c = pick(both.length ? both : near, this.rand);
+      this.think = `「${c}」からピンをねらえそう`;
+      return c;
     }
     // 3. 先読み
     const related = L.filter((t) => this.goalLinks.has(t));
     const hubs = HUBS.filter((h) => L.includes(h) && !visited.has(h));
+    if (this.style === 'hub' && hubs.length && this.rand() < 0.6) { this.think = `大きな記事「${hubs[0]}」へ`; return hubs[0]; }
     if (lv.look > 0) {
-      const cands = [...new Set([...related, ...hubs])].slice(0, lv.look);
+      const cands = [...new Set(this.style === 'hub' ? [...hubs, ...related] : [...related, ...hubs])].slice(0, lv.look);
       for (const c of cands) {
         if (this.stopped) return null;
+        this.think = `先読み中：${c}`;
         try {
           const ls = await wiki.linksOf(c);
-          if (ls.some((t) => t === this.goal || this.aliases.has(t) || this.back.has(t))) return c;
+          if (ls.some((t) => t === this.goal || this.aliases.has(t) || this.back.has(t))) { this.think = `「${c}」の先が近い！`; return c; }
         } catch { /* 次の候補 */ }
       }
     }
-    if (related.length && this.rand() < 0.7) return pick(related, this.rand);
-    if (hubs.length && this.rand() < 0.8) return hubs[0];
+    if (related.length && this.rand() < 0.7) { const c = pick(related, this.rand); this.think = `ピンに関係ありそうな「${c}」へ`; return c; }
+    if (hubs.length && this.rand() < 0.8) { this.think = `いったん大きな記事「${hubs[0]}」へ`; return hubs[0]; }
+    this.think = '迷子かも…';
     return pick(L, this.rand);
   }
 }
