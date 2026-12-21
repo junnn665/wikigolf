@@ -71,7 +71,7 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await p.goto(`${BASE}/index.html`);
     await p.evaluate(() => localStorage.setItem('wg_coms', '["normal"]'));
     await click(p, '[data-go="setup-com"]');
-    await click(p, '#com-list .com-row[data-i="0"] [data-v="strong"]');
+    await click(p, '#com-list .com-row[data-i="0"] [data-v="oni"]');
     ok(await p.locator('#com-list .com-row').count() === 1, 'COMは最初1人');
     await click(p, '#setup-topic [data-k="custom"]');
     await p.fill('#pk-s', '日本');
@@ -88,9 +88,9 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     }
     await p.waitForSelector('#result:not(.hidden)', { timeout: 30000 });
     const title = await p.textContent('.res-title');
-    ok(title.includes('COMの勝ち'), `つよいCOMが最短（3打）で勝つ：${title}`);
+    ok(title.includes('COMの勝ち'), `おにのCOMが勝つ：${title}`);
     const routes = await p.$$eval('.res-row', (rs) => rs.map((r) => r.querySelector('.sc').textContent));
-    ok(routes[0].startsWith('3'), `COMは3打：${routes}`);
+    ok(/^[34]/.test(routes[0]), `COMは3〜4打：${routes}`);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/4-com-result.png`, fullPage: true });
     // 複数のCOM：はじめて＋おに＋よわい
     await click(p, '#res-btns .btn.ghost');

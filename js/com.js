@@ -4,15 +4,15 @@
 //  2. 「ゴールにリンクしている記事」へのリンクがあればそこへ
 //  3. なければ、ゴールの記事に出てくる言葉や、なんでもつながる大きな記事（日本・アメリカ合衆国…）へ
 // つよいほど、先読み（候補の記事のリンクを調べる）をして、まちがいが少なくなる
-import * as wiki from './wiki.js?v=8';
-import { sleep, pick } from './util.js?v=8';
+import * as wiki from './wiki.js?v=9';
+import { sleep, pick } from './util.js?v=9';
 
 export const COM_LEVELS = {
-  baby: { name: 'はじめて', icon: '🐤', see: 0.45, useBack: 0.15, look: 0, wait: [8000, 13000], maxHops: 12, desc: 'ゴールが見えても気づかないことが多い' },
-  weak: { name: 'よわい', icon: '🐣', see: 0.6, useBack: 0.35, look: 0, wait: [6000, 10000], maxHops: 14, desc: 'ときどき近道を見のがす' },
-  normal: { name: 'ふつう', icon: '🤖', see: 0.95, useBack: 0.8, look: 2, wait: [4500, 7500], maxHops: 14, desc: '少しだけ先読みする' },
-  strong: { name: 'つよい', icon: '👾', see: 1, useBack: 1, look: 8, wait: [3500, 5500], maxHops: 14, desc: 'しっかり先読みして最短をねらう' },
-  oni: { name: 'おに', icon: '👹', see: 1, useBack: 1, look: 16, wait: [2200, 3800], maxHops: 14, desc: 'たくさん先読みして、打つのも速い' },
+  baby: { name: 'はじめて', icon: '🐤', see: 0.35, useBack: 0.05, look: 0, blunder: 0.4, back: 150, wait: [10000, 16000], maxHops: 12, desc: 'ほとんど当てずっぽう。ゴールが見えても気づかないことが多い' },
+  weak: { name: 'よわい', icon: '🐣', see: 0.5, useBack: 0.15, look: 0, blunder: 0.28, back: 250, wait: [8000, 13000], maxHops: 14, desc: 'よく寄り道して、近道を見のがす' },
+  normal: { name: 'ふつう', icon: '🤖', see: 0.8, useBack: 0.35, look: 0, blunder: 0.15, back: 400, wait: [7000, 11000], maxHops: 14, desc: 'ときどき迷う。人と同じくらい' },
+  strong: { name: 'つよい', icon: '👾', see: 0.95, useBack: 0.65, look: 3, blunder: 0.07, back: 800, wait: [5500, 9000], maxHops: 14, desc: '少し先読みして近道をねらう' },
+  oni: { name: 'おに', icon: '👹', see: 1, useBack: 0.9, look: 8, blunder: 0.02, back: 1500, wait: [4000, 7000], maxHops: 14, desc: 'しっかり先読みして、打つのも速い' },
 };
 export const COM_ORDER = ['baby', 'weak', 'normal', 'strong', 'oni'];
 /** COMの性格（強さとは別のクセ） */
@@ -77,8 +77,9 @@ export class Com {
   async prepare() {
     try {
       // 複数のCOMで同じゴールを調べるので、キャッシュを使う
-      const b = await wiki.backlinksCached(this.goal, this.level === 'weak' || this.level === 'baby' ? 500 : 1500);
-      this.back = b.set;
+      const b = await wiki.backlinksCached(this.goal, 1500);
+      // 弱いCOMほど「ゴールにつながる記事」を少ししか知らない
+      this.back = new Set([...b.set].slice(0, this.lv.back || 1500));
       this.aliases = b.aliases;
     } catch { this.back = new Set(); this.aliases = new Set([this.goal]); }
     try { this.goalLinks = new Set((await wiki.getPage(this.goal, { strict: this.strict })).links); } catch { this.goalLinks = new Set(); }
@@ -121,6 +122,12 @@ export class Com {
     // 1. ゴールが見えている
     const hit = L.find((t) => t === this.goal || this.aliases.has(t));
     if (hit && this.rand() < lv.see) { this.think = 'ピンが見えた！'; return hit; }
+    // うっかり：関係なさそうな記事へ寄り道する
+    if (this.rand() < (lv.blunder || 0)) {
+      const c = pick(L, this.rand);
+      this.think = `なんとなく「${c}」へ…`;
+      return c;
+    }
     // 2. ゴールにリンクしている記事
     const near = L.filter((t) => this.back.has(t));
     if (near.length && this.rand() < lv.useBack) {
