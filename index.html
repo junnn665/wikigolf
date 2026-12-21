@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=7">
+  <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
   <div id="app">
@@ -30,8 +30,8 @@
             <ellipse cx="60" cy="88" rx="32" ry="8" fill="#1f5c3e"/>
             <ellipse cx="68" cy="88" rx="7" ry="2.4" fill="#06160f"/>
             <rect x="66.5" y="30" width="3" height="58" rx="1.5" fill="#f3efe2"/>
-            <path d="M69.5 31 L92 39 L69.5 47 Z" fill="#d8b34a"/>
-            <circle cx="46" cy="84" r="4.5" fill="#fff"/>
+            <path class="crest-flag" d="M69.5 31 L92 39 L69.5 47 Z" fill="#d8b34a"/>
+            <circle class="crest-ball" cx="46" cy="84" r="4.5" fill="#fff"/>
           </svg>
         </div>
         <h1><span class="en">WIKI GOLF</span><span class="ja">ウィキゴルフ</span></h1>
@@ -44,6 +44,7 @@
         <button class="btn big friend" data-go="online"><span class="bt">フレンド対戦</span><small>部屋番号・招待リンクで最大8人</small></button>
         <button class="btn big" data-go="setup-solo"><span class="bt">ひとりで練習</span><small>好きなお題でじっくり</small></button>
         <button class="btn big daily" data-go="daily"><span class="bt">今日のホール</span><small id="daily-sub"></small></button>
+        <button class="btn big bingo" data-go="bingo"><span class="bt">ビンゴ</span><small>5×5のマスの記事を通って、列をそろえよう</small></button>
         <div class="row">
           <button class="btn" data-go="daily-board">全国ランキング</button>
           <button class="btn" data-go="courses">みんなのコース</button>
@@ -54,6 +55,7 @@
         </div>
         <div class="row">
           <button class="btn" data-go="howto">あそびかた</button>
+          <button class="btn" data-go="looks">着せかえ</button>
           <button class="btn icon fs-home" id="fs-btn" aria-label="文字の大きさ">Aa</button>
           <button class="btn icon" id="sound-btn" aria-label="音"></button>
         </div>
@@ -199,6 +201,8 @@
           <li><b>みんなの平均</b>：たくさんの人が回ったお題は、パーがみんなの打数から決まります</li>
           <li>お題えらびの「履歴・お気に入りから選ぶ」で、前に遊んだお題をもう一度。記事の「Aa」で文字を大きくできます</li>
           <li><b>みんなのコース</b>：自分でコースを作って公開できます</li>
+          <li><b>ビンゴ</b>：5×5のマスの記事を通って、たて・よこ・ななめに列をそろえます。「今日のビンゴ」はみんな同じカード。マスの記事へのリンクは金色の点線になります</li>
+          <li><b>着せかえ</b>：ボールの色・ピンの旗の色・名前の横のマークを変えられます。レベルやバッジで増えます</li>
           <li>終わったあとは、キャディの振り返りと最短ルートが見られます</li>
         </ul>
       </div>
@@ -242,6 +246,23 @@
     <section class="screen hidden" id="dex">
       <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>バッジ・図鑑</h2></header>
       <div id="dex-body"></div>
+    </section>
+
+    <!-- ビンゴ -->
+    <section class="screen hidden" id="bingo">
+      <header class="bar"><button class="btn icon" data-go="home" aria-label="もどる">‹</button><h2>ビンゴ</h2></header>
+      <div class="panel prose">
+        <p>5×5のマスに記事の名前が並んでいます。リンクをたどって<b>マスの記事を通る</b>とマスが埋まります。たて・よこ・ななめに<b>列をそろえたらビンゴ</b>！ 少ない打数をめざそう（まんなかはFREE）</p>
+      </div>
+      <div class="panel">
+        <h3>カード</h3>
+        <div class="seg" id="bg-kind"><button data-k="daily" class="on">今日のビンゴ</button><button data-k="random">ランダム</button></div>
+        <p class="muted small" id="bg-kind-d"></p>
+        <h3 style="margin-top:14px">そろえる列の数</h3>
+        <div class="seg" id="bg-lines"><button data-n="1" class="on">1列</button><button data-n="2">2列</button><button data-n="3">3列</button></div>
+        <p class="muted small" id="bg-best"></p>
+      </div>
+      <button class="btn big primary" id="bg-start">スタート</button>
     </section>
 
     <!-- 観戦 -->
@@ -288,6 +309,6 @@
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

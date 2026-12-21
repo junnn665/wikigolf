@@ -10,14 +10,14 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=7';
-import { Play } from './play.js?v=7';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=7';
-import { LEVELS, GENRES } from './topics.js?v=7';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=7';
-import * as wiki from './wiki.js?v=7';
-import * as social from './social.js?v=7';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=7';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=8';
+import { Play } from './play.js?v=8';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=8';
+import { LEVELS, GENRES } from './topics.js?v=8';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=8';
+import * as wiki from './wiki.js?v=8';
+import * as social from './social.js?v=8';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=8';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -38,6 +38,8 @@ const AWAY_MS = 45000;
 const MODES = [['stroke', 'ふつう'], ['pts', 'タイム込み'], ['hcp', 'ハンデ戦'], ['team', 'チーム戦']];
 const HOLES = [1, 3, 9];
 
+/** 名前（マークつき） */
+const pn = (p) => social.withMark((p && p.name) || '？', p && p.mark);
 const loadList = (k) => { const v = ls.json(k, []); return Array.isArray(v) ? v.filter((f) => f && typeof f.pid === 'string') : []; };
 const saveList = (k, v) => ls.setJson(k, v.slice(0, 50));
 const friends = () => loadList('wg_friends');
@@ -185,8 +187,9 @@ export class Online {
     const old = await NET.get(base);
     const hcp = handicap();
     const lv = social.level().lv;
-    if (old) await NET.update(base, { name: keepName && old.name ? old.name : name, online: true, hcp, lv });
-    else await NET.set(base, { name, joined: NET.now(), online: true, round: -1, strokes: 0, hcp, lv });
+    const mark = social.myMark();
+    if (old) await NET.update(base, { name: keepName && old.name ? old.name : name, online: true, hcp, lv, mark });
+    else await NET.set(base, { name, joined: NET.now(), online: true, round: -1, strokes: 0, hcp, lv, mark });
     try { NET.onDisconnectSet(`${base}/online`, false); } catch { /* 無視 */ }
     if (this.unsub) this.unsub();
     this.unsub = NET.on(KEY(code), (v) => this.onRoom(v));
@@ -205,6 +208,11 @@ export class Online {
       await NET.remove(`${KEY(code)}/players/${PID}`).catch(() => {});
     }
     this.app.show('home');
+  }
+
+  /** 着せかえのマークを変えたら部屋にも反映 */
+  updateLook() {
+    if (this.code && NET) NET.update(`${KEY(this.code)}/players/${PID}`, { mark: social.myMark() }).catch(() => {});
   }
 
   // ---------- 部屋の状態 ----------
@@ -296,7 +304,7 @@ export class Online {
       if (p.lv) tags.push(`Lv${p.lv}`);
       if (R.mode === 'hcp') tags.push(`HC ${fmtHcp(typeof p.hcp === 'number' ? p.hcp : null)}`);
       if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
-      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(p.name)}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
+      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(pn(p))}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
     }).join('');
     const host = this.isHost();
     const hostBox = $('lb-host');
@@ -472,7 +480,7 @@ export class Online {
     return { tid, mem, mate: mem.find((id) => id !== PID) || null };
   }
   teamState(tid) { return (this.R && this.R.teams && this.R.teams[tid]) || null; }
-  teamName(m, tid) { return ((m.order && m.order[tid]) || []).map((id) => ((this.R.players || {})[id] || {}).name || '？').join(' & '); }
+  teamName(m, tid) { return ((m.order && m.order[tid]) || []).map((id) => pn((this.R.players || {})[id])).join(' & '); }
 
   async beginPlay(m) {
     this.playRound = m.round;
@@ -518,7 +526,7 @@ export class Online {
         return this.fighters().filter((p) => p.id !== PID).map((p) => {
           if (lastSeen[p.id] !== p.strokes) { lastSeen[p.id] = p.strokes; pulses[p.id] = Date.now(); }
           const away = p.online === false && !p.done && !p.gaveUp;
-          return { id: p.id, name: away ? `${p.name}（通信切れ）` : p.name, strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, ms: p.ms, clubs: p.clubs, hcp: typeof p.hcp === 'number' ? p.hcp : 0, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
+          return { id: p.id, name: away ? `${pn(p)}（通信切れ）` : pn(p), strokes: p.strokes || 0, cur: showCur ? p.cur : '？？？', done: p.done, gaveUp: p.gaveUp, ms: p.ms, clubs: p.clubs, hcp: typeof p.hcp === 'number' ? p.hcp : 0, pulse: Date.now() - (pulses[p.id] || 0) < 900 };
         });
       },
       // 途中経過：モードに合わせた順位と点数
@@ -690,7 +698,7 @@ export class Online {
       const mine = p.id === PID && st;
       const src = mine ? st : p;
       return {
-        id: p.id, name: p.name, me: p.id === PID, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.done ? src.ms : null, clubs: src.clubsUsed || src.clubs,
+        id: p.id, name: pn(p), me: p.id === PID, strokes: src.strokes || 0, done: !!src.done, gaveUp: !!src.gaveUp, ms: src.done ? src.ms : null, clubs: src.clubsUsed || src.clubs,
         cur: mine || showCur ? src.cur : '？？？', hcp: typeof p.hcp === 'number' ? p.hcp : 0, away: p.online === false && !p.done && !p.gaveUp,
       };
     });
@@ -824,7 +832,7 @@ export class Online {
         const st = mine ? myState : null;
         const away = !st && p.online === false && !p.done && !p.gaveUp;
         const row = {
-          id: p.id, ids: [p.id], name: p.id === PID ? `${p.name}（あなた）` : p.name, me: p.id === PID, away,
+          id: p.id, ids: [p.id], name: p.id === PID ? `${pn(p)}（あなた）` : pn(p), me: p.id === PID, away,
           strokes: st ? st.strokes : p.strokes || 0, done: st ? st.done : !!p.done, gaveUp: st ? st.gaveUp : !p.done,
           timeUp: mine ? (!!myPlay.timeUp || (!st.done && !st.gaveUp)) : !away && (!!p.timeUp || (!p.done && !p.gaveUp)), ms: st ? st.ms : p.ms, path: st ? st.path : p.path || [m.start],
           times: st ? st.times : p.times || [], log: st ? st.log : p.log || [], clubs: st ? st.clubsUsed : p.clubs || {},
@@ -1079,7 +1087,7 @@ export class Online {
     if (m.mode === 'team' && m.order) {
       ent = Object.keys(m.order).map((tid) => { const T = (v.teams || {})[tid] || {}; const path = T.path || [m.start]; return { id: tid, name: m.order[tid].map((id) => ((v.players || {})[id] || {}).name || '？').join(' & '), strokes: T.strokes || 0, cur: path[path.length - 1], done: T.done, gaveUp: T.gaveUp }; });
     } else {
-      ent = Object.entries(v.players || {}).filter(([, p]) => p && p.round === m.round).map(([id, p]) => ({ id, name: p.name, strokes: p.strokes || 0, cur: p.cur || m.start, done: p.done, gaveUp: p.gaveUp, off: p.online === false }));
+      ent = Object.entries(v.players || {}).filter(([, p]) => p && p.round === m.round).map(([id, p]) => ({ id, name: pn(p), strokes: p.strokes || 0, cur: p.cur || m.start, done: p.done, gaveUp: p.gaveUp, off: p.online === false }));
     }
     for (const e of ent) {
       const p = S.prev[e.id];

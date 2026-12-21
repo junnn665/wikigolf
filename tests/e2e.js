@@ -463,6 +463,35 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     await A.waitForFunction(() => !document.getElementById('dy-body').textContent.includes('読みこみ中'), null, { timeout: 5000 });
     ok((await A.textContent('#dy-body')).includes('今週'), '週間リーグが見られる');
     await A.click('#daily .btn.icon');
+    // ビンゴ（ななめ：寿司・魚・FREE・サメ・クジラ）
+    await A.click('[data-go="bingo"]');
+    ok(await A.isVisible('#bg-start'), 'ビンゴの画面が開く');
+    await A.evaluate(() => {
+      const cells = Array.from({ length: 25 }, (_, i) => `ダミー${i}`);
+      cells[0] = '寿司'; cells[6] = '魚'; cells[12] = null; cells[18] = 'サメ'; cells[24] = 'クジラ';
+      window.__wg.bingo({ cells, start: '日本', lines: 1, daily: null });
+    });
+    await A.waitForSelector('#play:not(.hidden) .bg-mini', { timeout: 8000 });
+    await A.waitForSelector(linkT('寿司'));
+    ok(await A.locator('#article a.wg-mark').count() === 1, 'ビンゴのマスへのリンクに印');
+    for (const t of ['寿司', '魚', 'サメ']) { await A.waitForSelector(linkT(t)); await A.click(linkT(t)); await A.waitForFunction((x) => document.getElementById('pl-title').textContent === x, t); }
+    ok((await A.textContent('#pl-board-h')).includes('0 / 1列'), `ビンゴの進み具合：${await A.textContent('#pl-board-h')}`);
+    await A.click('#pl-board');
+    await A.waitForSelector('.bg-card button.on');
+    ok(await A.locator('.bg-card button.on:not(.free)').count() === 3, 'カードで3マス埋まっている');
+    await A.click('.modal [data-a="close"]');
+    await A.click(linkT('クジラ'));
+    await A.waitForSelector('#result:not(.hidden)', { timeout: 8000 });
+    ok((await A.textContent('.res-head')).includes('4打でビンゴ'), `ビンゴの結果：${await A.textContent('.res-title')}`);
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/11-bingo.png` });
+    await A.click('#res-btns .btn.ghost');
+    // 着せかえ
+    await A.click('[data-go="looks"]');
+    await A.waitForSelector('.lk');
+    ok(await A.locator('.lk.locked').count() > 0, 'まだ使えない着せかえにはカギ');
+    ok(await A.locator('.lk[data-k="mark"][data-id="🎱"]:not(.locked)').count() === 1, 'ビンゴのバッジでマークが手に入る');
+    await A.click('.lk[data-k="mark"][data-id="🎱"]');
+    await A.click('.modal [data-a="close"]');
     // キック・観戦から参加
     await A.click('[data-go="online"]');
     await A.click('#mp-create');
@@ -482,6 +511,7 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok(true, '観戦から参加できる');
     await A.waitForFunction(() => document.getElementById('lb-players').textContent.includes('キャロル'), null, { timeout: 3000 });
     ok(/Lv\d/.test(await A.textContent('#lb-players')), '待合室にレベル');
+    ok((await A.textContent('#lb-players')).includes('🎱 アリス'), '待合室で名前の横にマーク');
     await A.click('#lb-players li[data-pid="carol"]');
     await A.click('.modal [data-a="host"]');
     await C.waitForSelector('#lb-host:not(.hidden)', { timeout: 3000 });

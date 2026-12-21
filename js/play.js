@@ -1,7 +1,8 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
-import * as wiki from './wiki.js?v=7';
-import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=7';
-import { toPar, scoreName } from './golf.js?v=7';
+import * as wiki from './wiki.js?v=8';
+import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=8';
+import { toPar, scoreName } from './golf.js?v=8';
+import { withMark, myMark } from './social.js?v=8';
 
 let current = null;
 // ブラウザの「戻る」は1打戻る扱い（#4）
@@ -88,7 +89,7 @@ export class Play {
       back: () => this.back(),
       find: () => this.openFind(),
       giveup: () => this.confirmGiveUp(),
-      goalinfo: () => this.showGoal(),
+      goalinfo: () => (this.o.onGoalInfo ? this.o.onGoalInfo() : this.showGoal()),
       route: () => this.showRoute(),
       toc: () => this.openToc(),
       clubs: () => this.openClubs(),
@@ -143,11 +144,19 @@ export class Play {
   }
 
   renderRivals() {
+    // ビンゴなど：リーダーボードの代わりに好きな表示
+    if (this.o.boardHtml) {
+      const b = this.o.boardHtml();
+      $('pl-board').classList.remove('hidden');
+      $('pl-board-h').innerHTML = b.head;
+      $('pl-rivals').innerHTML = b.html;
+      return;
+    }
     const others = this.o.rivals ? this.o.rivals() : [];
     const box = $('pl-board');
     box.classList.toggle('hidden', !others.length);
     if (!others.length) return;
-    const me = this.o.meRow ? this.o.meRow(this) : { name: 'あなた', strokes: this.strokes, cur: this.cur, done: this.done, gaveUp: this.gaveUp, me: true };
+    const me = this.o.meRow ? this.o.meRow(this) : { name: withMark('あなた', myMark()), strokes: this.strokes, cur: this.cur, done: this.done, gaveUp: this.gaveUp, me: true };
     let rows;
     let head = null;
     if (this.o.rankRows) {
@@ -261,9 +270,13 @@ export class Play {
   }
 
   markHazards(el) {
-    if (!this.hazards.size) return;
+    const mk = this.o.mark;
+    if (!this.hazards.size && !(mk && mk.size)) return;
     const list = el.matches && el.matches('a.wg-a') ? [el] : el.querySelectorAll('a.wg-a');
-    for (const a of list) if (this.hazards.has(a.dataset.t)) { a.classList.add('wg-ob'); a.title = 'OB（通れない記事）'; }
+    for (const a of list) {
+      if (this.hazards.has(a.dataset.t)) { a.classList.add('wg-ob'); a.title = 'OB（通れない記事）'; }
+      else if (mk && mk.has(a.dataset.t)) { a.classList.add('wg-mark'); a.title = 'ビンゴのマス'; }
+    }
   }
 
   buildToc() {
@@ -405,6 +418,7 @@ export class Play {
     q.addEventListener('input', draw);
     draw();
     setTimeout(() => q.focus(), 50);
+    if (this.o.noGoal) { m.el.querySelector('#fd-chips').remove(); } else
     // ピンの記事に出てくる言葉（#12）。ヒントが強すぎないよう、いまの記事にあるかどうかは教えず、ランダムに8つだけ
     wiki.getPage(this.goal, { strict: this.o.strict }).then((gp) => {
       const box = m.el.querySelector('#fd-chips');
@@ -457,7 +471,7 @@ export class Play {
   finish(ok, timeUp = false, remote = false) {
     if (this.done || this.gaveUp) return;
     this.endAt = this.now();
-    if (ok) { this.done = true; sfx.goal(); cupIn(this.strokes, this.par); } else { this.gaveUp = true; this.timeUp = timeUp; if (timeUp) toast('時間切れ！'); }
+    if (ok) { this.done = true; sfx.goal(); if (this.o.finishFx) this.o.finishFx(this); else cupIn(this.strokes, this.par); } else { this.gaveUp = true; this.timeUp = timeUp; if (timeUp) toast('時間切れ！'); }
     this.renderTop();
     this.save();
     if (!remote && this.o.onFinish) this.o.onFinish(this.state());

@@ -1,18 +1,19 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID } from './util.js?v=7';
-import { Play, shotSquares } from './play.js?v=7';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=7';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=7';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=7';
-import * as wiki from './wiki.js?v=7';
-import { Online } from './net.js?v=7';
-import { onConn, isConnected } from './cloud.js?v=7';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=7';
-import { caddieReview, routeMap } from './review.js?v=7';
-import * as social from './social.js?v=7';
-import { openReplay } from './replay.js?v=7';
+import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=8';
+import { Play, shotSquares } from './play.js?v=8';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=8';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=8';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=8';
+import * as wiki from './wiki.js?v=8';
+import { Online } from './net.js?v=8';
+import { onConn, isConnected } from './cloud.js?v=8';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=8';
+import { caddieReview, routeMap } from './review.js?v=8';
+import * as social from './social.js?v=8';
+import { openReplay } from './replay.js?v=8';
+import * as bingo from './bingo.js?v=8';
 
-const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate'];
+const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
   SCREENS.forEach((s) => $(s) && $(s).classList.toggle('hidden', s !== id));
   document.body.dataset.screen = id;
@@ -70,7 +71,7 @@ const fmtD = (d) => (d === 0 ? 'E' : d > 0 ? `+${d}` : `−${-d}`);
 
 function renderRecords() {
   const list = records();
-  const goals = list.filter((r) => r.done);
+  const goals = list.filter((r) => r.done && r.mode !== 'bingo');
   const withPar = goals.filter((r) => r.par != null);
   const wins = list.filter((r) => r.res === 'win').length;
   const vs = list.filter((r) => r.res).length;
@@ -78,7 +79,7 @@ function renderRecords() {
   const best = pts.length ? Math.max(...pts) : null;
   const avg = withPar.length ? withPar.reduce((a, r) => a + (r.strokes - r.par), 0) / withPar.length : null;
   const birdies = withPar.filter((r) => r.strokes < r.par).length;
-  const modeName = { solo: '練習', com: 'COM', online: 'フレンド', daily: '今日のホール', course: 'コース', team: 'チーム' };
+  const modeName = { solo: '練習', com: 'COM', online: 'フレンド', daily: '今日のホール', course: 'コース', team: 'チーム', bingo: 'ビンゴ' };
   const fmtAvg = avg == null ? '–' : avg === 0 ? 'E' : `${avg > 0 ? '+' : '−'}${Math.abs(avg).toFixed(1)}`;
   $('rec-body').innerHTML = `<div class="stats">
       <div><small>LEVEL</small><b>${social.level().lv}</b><i>${esc(social.level().title)}</i></div>
@@ -381,6 +382,7 @@ const clearProgress = () => ls.set(SAVE, '');
 
 async function startSession(s, btn) {
   endGame();
+  bingo.stopBingo();
   sess = { idx: 0, card: [], ...s };
   sess.coms = sessComs(sess);
   await playHole({ btn });
@@ -830,6 +832,8 @@ document.addEventListener('click', (e) => {
   else if (to === 'dex') openDex();
   else if (to === 'records') { renderRecords(); show('records'); }
   else if (to === 'online') online.open();
+  else if (to === 'bingo') openBingo();
+  else if (to === 'looks') openLooks();
   else show(to);
 });
 
@@ -837,6 +841,61 @@ const SPK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke=
 const drawSound = () => { $('sound-btn').innerHTML = `${SPK}${isSoundOn() ? '<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>' : '<path d="M17 9l5 6M22 9l-5 6"/>'}</svg>`; };
 $('sound-btn').addEventListener('click', () => { toggleSound(); drawSound(); sfx.click(); });
 drawSound();
+
+// ---------- ビンゴ ----------
+let bgKind = ls.get('wg_bgkind') === 'random' ? 'random' : 'daily';
+let bgLines = +(ls.get('wg_bglines') || 1);
+const bingoApp = () => ({ show, countdown, addRecord, shareResult, openBingo });
+function renderBingoSetup() {
+  $('bg-kind').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === bgKind));
+  $('bg-lines').querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.n === bgLines));
+  $('bg-kind-d').textContent = bgKind === 'daily' ? `${dailyKey()} のカード。今日はみんな同じカードで、同じスタート` : '毎回ちがうカード';
+  $('bg-best').textContent = bingo.bestText(bgKind === 'daily' ? dailyKey() : null, bgLines);
+}
+function openBingo() { endGame(); sess = null; bingo.stopBingo(); renderBingoSetup(); show('bingo'); }
+$('bg-kind').addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; sfx.click(); bgKind = b.dataset.k; ls.set('wg_bgkind', bgKind); renderBingoSetup(); });
+$('bg-lines').addEventListener('click', (e) => { const b = e.target.closest('button[data-n]'); if (!b) return; sfx.click(); bgLines = +b.dataset.n; ls.set('wg_bglines', String(bgLines)); renderBingoSetup(); });
+$('bg-start').addEventListener('click', async (e) => {
+  sfx.click();
+  const btn = e.currentTarget;
+  btn.disabled = true; btn.textContent = 'カードを作っています…';
+  try {
+    const daily = bgKind === 'daily' ? dailyKey() : null;
+    const card = await bingo.makeCard(daily);
+    await bingo.playBingo(bingoApp(), { ...card, lines: bgLines, daily });
+  } catch (err) {
+    toast(err.message && /[ぁ-ん]/.test(err.message) ? err.message : '通信できませんでした。電波を確認してね');
+  } finally { btn.disabled = false; btn.textContent = 'スタート'; }
+});
+
+// ---------- 着せかえ ----------
+function openLooks() {
+  const m = openModal('<div id="lk-body"></div><div class="btns"><button class="btn primary" data-a="close">とじる</button></div>');
+  const draw = () => {
+    const L = social.look();
+    const sec = (k, title, cell) => `<h3>${title}</h3><div class="lk-grid">${social.LOOKS[k].map((it) => {
+      const okk = social.lookUnlocked(it);
+      const on = L[k].id === it.id;
+      return `<button class="lk ${on ? 'on' : ''} ${okk ? '' : 'locked'}" data-k="${k}" data-id="${esc(it.id)}" ${okk ? '' : 'disabled'} title="${esc(okk ? it.name : social.needText(it))}">${cell(it)}<small>${okk ? esc(it.name) : `🔒 ${esc(social.needText(it))}`}</small></button>`;
+    }).join('')}</div>`;
+    m.el.querySelector('#lk-body').innerHTML = `<h2>着せかえ<small>レベルを上げたりバッジを取ったりすると増えます</small></h2>
+      <div class="lk-preview"><span class="lk-ball" style="background:${L.ball.css}"></span><span class="lk-flag" style="color:${L.pin.color}">▶</span><b>${esc(social.withMark(myName() || 'あなた', L.mark.id))}</b></div>
+      ${sec('ball', 'ボール', (it) => `<span class="lk-ball" style="background:${it.css}"></span>`)}
+      ${sec('pin', 'ピンの旗', (it) => `<span class="lk-flag" style="color:${it.color}">▶</span>`)}
+      ${sec('mark', '名前のマーク', (it) => `<span class="lk-mark">${it.id || '–'}</span>`)}`;
+  };
+  draw();
+  m.el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-a=close]')) { m.close(); return; }
+    const b = e.target.closest('.lk[data-k]');
+    if (!b || b.disabled) return;
+    sfx.click();
+    social.setLook(b.dataset.k, b.dataset.id);
+    if (online) online.updateLook();
+    draw();
+  });
+}
+social.applyLook();
 
 // 文字の大きさ（#16）：ふつう → 大 → 特大
 const FS = ['ふつう', '大きめ', '特大'];
@@ -866,8 +925,8 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 show('home');
-online = new Online({ openReplay, favBtn, show, countdown, holeIntro, showResult, resultExtras, fillReview, addRecord, shareText, shareResult, endLocal: () => { endGame(); sess = null; } });
-window.__wg = { get game() { return game; }, get sess() { return sess; }, online, startSession };
+online = new Online({ openReplay, favBtn, show, countdown, holeIntro, showResult, resultExtras, fillReview, addRecord, shareText, shareResult, endLocal: () => { endGame(); sess = null; bingo.stopBingo(); } });
+window.__wg = { get game() { return game; }, get sess() { return sess; }, online, startSession, bingo: (o) => bingo.playBingo(bingoApp(), o) };
 // ?course=ID でコースを開く
 const qc = new URLSearchParams(location.search).get('course');
 if (qc) { history.replaceState(null, '', location.pathname); openCourse(qc); }

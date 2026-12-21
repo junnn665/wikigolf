@@ -1,7 +1,7 @@
 // ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
-import { ls, PID, myName, esc, toast, sfx } from './util.js?v=7';
-import { NET, ensureNet, hashKey, top } from './cloud.js?v=7';
-import { dailyKey } from './topics.js?v=7';
+import { ls, PID, myName, esc, toast, sfx } from './util.js?v=8';
+import { NET, ensureNet, hashKey, top } from './cloud.js?v=8';
+import { dailyKey } from './topics.js?v=8';
 
 const GHOSTS = 'rooms/wgolf-ghosts';
 const DAILY = 'rooms/wgolf-daily';
@@ -159,6 +159,8 @@ export const BADGES = [
   ['comstrong', 'COMキラー', 'つよいCOMに勝つ'],
   ['comoni', 'おに退治', 'おにのCOMに勝つ'],
   ['comrumble', 'COM総なめ', '3人以上のCOMと対戦して優勝'],
+  ['bingo', 'ビンゴ！', 'ビンゴで1列そろえる'],
+  ['bingo3', 'トリプルビンゴ', 'ビンゴで3列そろえる'],
   ['champion', 'チャンピオン', 'フレンド対戦で優勝'],
   ['team', 'ナイスペア', 'チーム戦で勝つ'],
   ['ghost', 'ゴーストバスター', 'ゴーストより少ない打数でカップイン'],
@@ -326,3 +328,70 @@ export function crowdPar(prep, stats) {
   return Math.max(1, Math.min(6, Math.round(avg)));
 }
 export const crowdText = (stats) => { const a = crowdAvg(stats); return a == null ? '' : `みんなの平均 ${a.toFixed(1)}打（${stats.done}人）`; };
+
+// ---------------- 着せかえ（ボール・ピン・名前のマーク） ----------------
+// need: { lv } レベル、または { badge } バッジで手に入る
+export const LOOKS = {
+  ball: [
+    { id: 'white', name: 'しろ', css: 'radial-gradient(circle at 35% 35%, #fff, #e6e6e6 55%, #a9a9a9)' },
+    { id: 'gold', name: 'きん', css: 'radial-gradient(circle at 35% 35%, #fff6cf, #e3bf4c 55%, #9a7417)', need: { lv: 5 } },
+    { id: 'red', name: 'あか', css: 'radial-gradient(circle at 35% 35%, #ffd6cf, #e0533c 55%, #8c2414)', need: { badge: 'birdie' } },
+    { id: 'sky', name: 'そら', css: 'radial-gradient(circle at 35% 35%, #e3f4ff, #5fb2ea 55%, #1d5f8f)', need: { lv: 10 } },
+    { id: 'green', name: 'みどり', css: 'radial-gradient(circle at 35% 35%, #e1ffe9, #4fc27a 55%, #1b6b3a)', need: { badge: 'champion' } },
+    { id: 'pink', name: 'ピンク', css: 'radial-gradient(circle at 35% 35%, #ffe3f1, #f07ab3 55%, #a1306a)', need: { badge: 'ace' } },
+    { id: 'black', name: 'くろ', css: 'radial-gradient(circle at 35% 35%, #8a8a8a, #2a2a2a 55%, #000)', need: { lv: 20 } },
+    { id: 'rainbow', name: 'にじ', css: 'conic-gradient(#ff5e5e, #ffb13b, #ffe94d, #5fd36b, #4fb3ff, #a675ff, #ff5e5e)', need: { lv: 30 } },
+  ],
+  pin: [
+    { id: 'gold', name: 'きん', color: '#d8b34a' },
+    { id: 'red', name: 'あか', color: '#e0533c', need: { lv: 3 } },
+    { id: 'blue', name: 'あお', color: '#4fa3e8', need: { badge: 'eagle' } },
+    { id: 'white', name: 'しろ', color: '#f3efe2', need: { lv: 15 } },
+    { id: 'purple', name: 'むらさき', color: '#a675ff', need: { badge: 'comoni' } },
+    { id: 'pink', name: 'ピンク', color: '#f07ab3', need: { badge: 'bingo' } },
+  ],
+  mark: [
+    { id: '', name: 'なし' },
+    { id: '⛳', name: 'ピン' },
+    { id: '🏌️', name: 'ゴルファー', need: { lv: 2 } },
+    { id: '🐦', name: 'バーディー', need: { badge: 'birdie' } },
+    { id: '🦅', name: 'イーグル', need: { badge: 'eagle' } },
+    { id: '🎯', name: '最短', need: { badge: 'shortest' } },
+    { id: '⚡', name: 'スピード', need: { badge: 'speed' } },
+    { id: '🎱', name: 'ビンゴ', need: { badge: 'bingo' } },
+    { id: '👑', name: 'チャンピオン', need: { badge: 'champion' } },
+    { id: '👹', name: 'おに退治', need: { badge: 'comoni' } },
+    { id: '🔥', name: 'ほのお', need: { lv: 15 } },
+    { id: '🌈', name: 'にじ', need: { lv: 25 } },
+    { id: '💎', name: 'ダイヤ', need: { lv: 40 } },
+  ],
+};
+export function lookUnlocked(item) {
+  const n = item.need;
+  if (!n) return true;
+  if (n.lv) return level().lv >= n.lv;
+  if (n.badge) return !!badges()[n.badge];
+  return false;
+}
+export function needText(item) {
+  const n = item.need;
+  if (!n) return '';
+  if (n.lv) return `Lv${n.lv}で手に入る`;
+  const b = BADGES.find(([k]) => k === n.badge);
+  return b ? `バッジ「${b[1]}」で手に入る` : '';
+}
+/** いま着ているもの（持っていないものは初期のものにもどす） */
+export function look() {
+  const v = ls.json('wg_look', {});
+  const get = (k, d) => { const it = LOOKS[k].find((x) => x.id === v[k]); return it && lookUnlocked(it) ? it : LOOKS[k].find((x) => x.id === d); };
+  return { ball: get('ball', 'white'), pin: get('pin', 'gold'), mark: get('mark', '') };
+}
+export function setLook(k, id) { const v = ls.json('wg_look', {}); v[k] = id; ls.setJson('wg_look', v); applyLook(); }
+export const myMark = () => look().mark.id;
+/** 名前の前にマークをつける */
+export const withMark = (name, mark) => (mark ? `${mark} ${name}` : name);
+export function applyLook() {
+  const L = look();
+  document.body.style.setProperty('--ball', L.ball.css);
+  document.body.style.setProperty('--pin', L.pin.color);
+}
