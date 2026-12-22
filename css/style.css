@@ -741,3 +741,16 @@ body[data-fs="2"] .lb { font-size: 15px; }
 @media (prefers-reduced-motion: reduce) {
   .screen.a-enter *, .screen.a-enter > *, #result.a-reveal *, #play .hud, #play .controls, #pl-strokes.tick, .article .wg-in, #lb-players li.joined, .bg-mini span.got { animation: none !important; }
 }
+/* 比較用：本物の空撮写真（?scenePhoto=） */
+.scene.photo .sc-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene.photo.flat .sc-world { inset: 0; transform: none; animation: kenburns 28s ease-in-out infinite alternate; }
+@keyframes kenburns { from { transform: scale(1.05) translate(-1.5%, 0); } to { transform: scale(1.18) translate(1.5%, -2%); } }
+.scene.photo.tint .sc-photo { filter: saturate(.8) brightness(.78) contrast(1.06); }
+.scene.photo.tint .sc-world::after { content: ''; position: absolute; inset: 0; background: #0c2f20; opacity: .22; mix-blend-mode: multiply; }
+.sc-credit { position: absolute; right: 10px; top: calc(max(10px, env(safe-area-inset-top)) + 22px); font-size: 9px; color: rgba(243, 239, 226, .7); text-shadow: 0 1px 2px #000; max-width: 70%; text-align: right; }
+@media (prefers-reduced-motion: reduce) { .scene.photo.flat .sc-world { animation: none; } }
+/* 比較用：3D版（?scene=3d） */
+.sc-3dbox { position: absolute; inset: 0; }
+.sc-3dbox canvas { width: 100%; height: 100%; display: block; }
+#home.a-intro .sc-3dbox { animation: cam 1.8s cubic-bezier(.2, .8, .2, 1) both; }
+.scene.three .sc-cloud { opacity: .5; }

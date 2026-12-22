@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ホームの比較：いま・案1 写真・案2 3D・案3 描きこみ</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { --bg: #0c2f20; --bg-d: #071d14; --panel: #123a29; --line: #24513c; --ink: #f3efe2; --muted: #9fc3ae; --gold: #d8b34a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg-d); color: var(--ink); font-family: "Noto Sans JP", system-ui, sans-serif; }
+  header { padding: 16px 14px 8px; }
+  h1 { margin: 0; font-size: 18px; }
+  .muted { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 6px 0 0; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
+  .opts label { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; min-height: 44px; font-size: 13px; font-weight: 700; }
+  .pair { display: flex; flex-wrap: wrap; gap: 14px 10px; padding: 8px 14px; justify-content: center; }
+  .col { flex: 0 0 auto; }
+  .lab { font-size: 12px; font-weight: 700; color: var(--gold); letter-spacing: .1em; margin-bottom: 6px; }
+  .box { width: calc(390px * var(--s)); height: calc(560px * var(--s)); overflow: hidden; border-radius: 12px; border: 1px solid var(--line); }
+  .box iframe { width: 390px; height: 560px; border: 0; transform: scale(var(--s)); transform-origin: 0 0; background: var(--bg); }
+  .cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 10px 14px 40px; }
+  .cand { appearance: none; text-align: left; background: var(--panel); color: var(--ink); border: 2px solid var(--line); border-radius: 10px; padding: 0; overflow: hidden; cursor: pointer; font: inherit; }
+  .cand.on { border-color: var(--gold); }
+  .cand img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; }
+  .cand span { display: block; padding: 6px 8px; font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .msg { padding: 0 14px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ホームの比較</h1>
+  <p class="muted">4つとも本物のホーム画面です（動きもそのまま）。案1の写真はウィキメディア・コモンズの自由に使える写真（CC0・CC BY・CC BY-SA・パブリックドメイン）をその場で読みこみ、下の一覧をタップすると切りかわります。</p>
+</header>
+<div class="opts">
+  <label><input type="checkbox" id="tint" checked> 案1：色をなじませる</label>
+  <label><input type="checkbox" id="tilt"> 案1：斜めに傾ける</label>
+  <label><button type="button" id="replay" style="all:unset;cursor:pointer">▶ 4つとも最初から</button></label>
+</div>
+<div class="pair">
+  <div class="col"><div class="lab">いま</div><div class="box"><iframe id="f-now" title="いまのホーム"></iframe></div></div>
+  <div class="col"><div class="lab">案1 本物の空撮写真</div><div class="box"><iframe id="f-photo" title="案1 写真"></iframe></div></div>
+  <div class="col"><div class="lab">案2 3D（WebGL）</div><div class="box"><iframe id="f-3d" title="案2 3D"></iframe></div></div>
+  <div class="col"><div class="lab">案3 いまの絵を描きこむ</div><div class="box"><iframe id="f-hd" title="案3 描きこみ"></iframe></div></div>
+</div>
+<p class="msg" id="msg">写真をさがしています…</p>
+<div class="cands" id="cands"></div>
+<script>
+  // タイトル画面は飛ばし、ホームの「はじめて開いたとき」の演出を見せる
+  try { sessionStorage.setItem('wg_titled', '1'); } catch (e) { /* 無視 */ }
+  const $ = (id) => document.getElementById(id);
+  const fit = () => {
+    const w = window.innerWidth - 38;
+    const cols = w >= 4 * 330 ? 4 : 2;
+    document.documentElement.style.setProperty('--s', Math.min(1, w / cols / 390).toFixed(3));
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  let cur = null;
+  const strip = (h) => { const d = document.createElement('div'); d.innerHTML = h || ''; return (d.textContent || '').trim().replace(/\s+/g, ' '); };
+  function load() {
+    const v = Date.now();
+    $('f-now').src = `index.html?cmp=${v}`;
+    $('f-3d').src = `index.html?scene=3d&cmp=${v}`;
+    $('f-hd').src = `index.html?scene=hd&cmp=${v}`;
+    if (!cur) { $('f-photo').srcdoc = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c2f20;color:#9fc3ae;font:14px sans-serif">写真を読みこみ中…</body>'; return; }
+    $('f-photo').removeAttribute('srcdoc');
+    const q = new URLSearchParams({ scenePhoto: cur.url, credit: cur.credit, tilt: $('tilt').checked ? '1' : '0', tint: $('tint').checked ? '1' : '0', cmp: v });
+    $('f-photo').src = `index.html?${q}`;
+  }
+  $('tint').onchange = load;
+  $('tilt').onchange = load;
+  $('replay').onclick = load;
+  const OK = /^(cc0|cc[- ]by(-sa)?([- ][\d.]+)?|public domain|pd)/i;
+  async function search() {
+    const terms = ['golf course aerial', 'golf course aerial view', 'golf course from above', 'ゴルフ場 空撮'];
+    const seen = new Set();
+    const out = [];
+    for (const t of terms) {
+      const u = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
+        action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${t} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '30',
+        prop: 'imageinfo', iiprop: 'url|extmetadata|size', iiurlwidth: '1280',
+      });
+      try {
+        const r = await fetch(u);
+        const j = await r.json();
+        for (const p of Object.values((j.query && j.query.pages) || {})) {
+          const ii = p.imageinfo && p.imageinfo[0];
+          if (!ii || seen.has(p.title) || ii.width < 1000 || ii.width < ii.height) continue;
+          const m = ii.extmetadata || {};
+          const lic = strip(m.LicenseShortName && m.LicenseShortName.value);
+          if (!OK.test(lic)) continue;
+          seen.add(p.title);
+          const artist = strip(m.Artist && m.Artist.value).slice(0, 60) || '作者不明';
+          out.push({ title: p.title.replace(/^File:/, ''), url: ii.thumburl || ii.url, credit: `Photo: ${artist} / ${lic}（Wikimedia Commons）`, page: ii.descriptionurl });
+        }
+      } catch (e) { /* 次のことばで */ }
+      if (out.length >= 18) break;
+    }
+    return out;
+  }
+  search().then((list) => {
+    if (!list.length) { $('msg').textContent = '写真を読みこめませんでした。通信を確認して、ページを開きなおしてね'; load(); return; }
+    $('msg').textContent = `自由に使える空撮写真 ${list.length}枚。タップで案1が切りかわります（写真の下は作者とライセンス）`;
+    $('cands').innerHTML = '';
+    list.forEach((c, i) => {
+      const b = document.createElement('button');
+      b.className = 'cand';
+      const img = document.createElement('img'); img.src = c.url; img.alt = c.title; img.loading = 'lazy';
+      const s = document.createElement('span'); s.textContent = c.credit;
+      b.append(img, s);
+      b.onclick = () => { cur = c; [...document.querySelectorAll('.cand')].forEach((x) => x.classList.toggle('on', x === b)); load(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+      $('cands').appendChild(b);
+      if (i === 0) { cur = c; b.classList.add('on'); }
+    });
+    load();
+  });
+</script>
+</body>
+</html>

@@ -1,17 +1,17 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=14';
-import { Play, shotSquares } from './play.js?v=14';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=14';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=14';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=14';
-import * as wiki from './wiki.js?v=14';
-import { Online } from './net.js?v=14';
-import { onConn, isConnected } from './cloud.js?v=14';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=14';
-import { caddieReview, routeMap } from './review.js?v=14';
-import * as social from './social.js?v=14';
-import { openReplay } from './replay.js?v=14';
-import * as bingo from './bingo.js?v=14';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=15';
+import { Play, shotSquares } from './play.js?v=15';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=15';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=15';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=15';
+import * as wiki from './wiki.js?v=15';
+import { Online } from './net.js?v=15';
+import { onConn, isConnected } from './cloud.js?v=15';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=15';
+import { caddieReview, routeMap } from './review.js?v=15';
+import * as social from './social.js?v=15';
+import { openReplay } from './replay.js?v=15';
+import * as bingo from './bingo.js?v=15';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
@@ -973,6 +973,37 @@ window.addEventListener('beforeunload', (e) => {
   if (document.body.dataset.screen === 'play') { e.preventDefault(); e.returnValue = ''; }
 });
 
+// 比較用（compare.html から使う）：?scene=hd で描きこみ版、?scene=3d で3D版、?scenePhoto=<Commonsの画像URL> で写真版
+(() => {
+  const q = new URLSearchParams(location.search);
+  const sc = document.querySelector('#home .scene');
+  const kind = q.get('scene');
+  if (kind === 'hd') { import('./scenehd.js?v=15').then((m) => m.apply(sc.querySelector('svg'))); return; }
+  if (kind === '3d') {
+    import('./scene3d.js?v=15').then((m) => {
+      sc.classList.add('three');
+      const box = document.createElement('div');
+      box.className = 'sc-3dbox';
+      sc.querySelector('.sc-cam').replaceWith(box);
+      m.mount(box);
+    }).catch(() => {});
+    return;
+  }
+  const url = q.get('scenePhoto');
+  if (!url || !/^https:\/\/upload\.wikimedia\.org\//.test(url)) return;
+  const img = document.createElement('img');
+  img.src = url;
+  img.alt = '';
+  img.className = 'sc-photo';
+  const w = sc.querySelector('.sc-world');
+  w.querySelector('svg').replaceWith(img);
+  w.querySelector('.sc-pin').remove();
+  sc.classList.add('photo');
+  if (q.get('tilt') !== '1') sc.classList.add('flat');
+  if (q.get('tint') !== '0') sc.classList.add('tint');
+  const cr = q.get('credit');
+  if (cr) { const c = document.createElement('div'); c.className = 'sc-credit'; c.textContent = cr.slice(0, 120); sc.appendChild(c); }
+})();
 if (titleScreen()) renderHome();
 else { homeIntroNext = !ss.get('wg_titled') && !new URLSearchParams(location.search).has('room'); show('home'); }
 online = new Online({ openReplay, favBtn, show, countdown, holeIntro, showResult, resultExtras, fillReview, addRecord, shareText, shareResult, endLocal: () => { endGame(); sess = null; bingo.stopBingo(); } });

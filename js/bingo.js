@@ -1,10 +1,10 @@
 // ビンゴ：5×5のマスに記事名が並ぶ。通った記事のマスが埋まり、決めた列数そろえたら勝ち
 // まんなかは FREE。カードは「今日のビンゴ」（日付で決まるのでみんな同じ）か、ランダム
-import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=14';
-import { TOPICS, dailyKey } from './topics.js?v=14';
-import * as wiki from './wiki.js?v=14';
-import { Play } from './play.js?v=14';
-import * as social from './social.js?v=14';
+import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=15';
+import { TOPICS, dailyKey } from './topics.js?v=15';
+import * as wiki from './wiki.js?v=15';
+import { Play } from './play.js?v=15';
+import * as social from './social.js?v=15';
 
 const FREE = 12;
 /** そろう列：よこ5・たて5・ななめ2 */
