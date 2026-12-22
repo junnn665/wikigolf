@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=11">
+  <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
   <div id="app">
@@ -44,20 +44,52 @@
       <div class="hero">
         <div class="scene" aria-hidden="true">
           <div class="sc-cam">
-            <svg viewBox="0 0 390 260" preserveAspectRatio="xMidYMid slice">
-              <path d="M-20 190 C60 110 150 160 220 100 S360 60 420 90" fill="none" stroke="#24513c"/>
-              <path d="M-20 220 C70 150 160 190 230 135 S360 100 420 130" fill="none" stroke="#24513c"/>
-              <path d="M-20 250 C80 190 170 220 240 170 S360 140 420 170" fill="none" stroke="#24513c"/>
-              <path d="M120 270 C150 200 190 170 240 140" fill="none" stroke="#1f5c3e" stroke-width="46" stroke-linecap="round"/>
-              <ellipse cx="250" cy="125" rx="54" ry="24" fill="#2a7350"/>
-              <ellipse cx="170" cy="190" rx="22" ry="9" fill="#d9c58a" opacity=".55"/>
-              <ellipse cx="310" cy="190" rx="30" ry="12" fill="#2f6f8f" opacity=".7"/>
-              <path class="sc-route" d="M120 270 C150 200 190 170 248 128" fill="none" stroke="#d8b34a" stroke-width="1.5" stroke-dasharray="4 5"/>
-              <ellipse cx="256" cy="128" rx="5" ry="2" fill="#06160f"/>
-            </svg>
-            <i class="sc-pole"></i><i class="sc-flag"></i>
-            <i class="sc-cloud c1"></i><i class="sc-cloud c2"></i>
+            <div class="sc-world">
+              <svg viewBox="0 0 468 260" preserveAspectRatio="none">
+                <defs>
+                  <filter id="sc-mottle" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".018 .03" numOctaves="3" seed="7"/><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .45  0 0 0 0 .26  1.4 0 0 0 -.55"/></filter>
+                  <filter id="sc-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0"/></filter>
+                  <filter id="sc-soft"><feGaussianBlur stdDeviation="3"/></filter>
+                  <pattern id="sc-mow" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-40)"><rect width="7" height="14" fill="#2f7a4c"/><rect x="7" width="7" height="14" fill="#296d44"/></pattern>
+                  <pattern id="sc-mow2" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><rect width="4" height="8" fill="#3c9a62"/><rect x="4" width="4" height="8" fill="#36905a"/></pattern>
+                  <radialGradient id="sc-water" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#3a8aa6"/><stop offset=".6" stop-color="#21607a"/><stop offset="1" stop-color="#163f50"/></radialGradient>
+                  <radialGradient id="sc-sand" cx=".45" cy=".4" r=".7"><stop offset="0" stop-color="#eadcae"/><stop offset="1" stop-color="#c8b27c"/></radialGradient>
+                </defs>
+                <rect width="468" height="260" fill="#123826"/>
+                <rect width="468" height="260" filter="url(#sc-mottle)"/>
+                <path d="M150 300 C175 235 205 190 262 150 S330 108 345 100" fill="none" stroke="#0e2e1f" stroke-width="72" stroke-linecap="round" opacity=".5" filter="url(#sc-soft)"/>
+                <path d="M150 300 C175 235 205 190 262 150 S330 108 345 100" fill="none" stroke="url(#sc-mow)" stroke-width="62" stroke-linecap="round"/>
+                <path d="M118 262 C150 240 190 250 215 262" fill="none" stroke="#8d9a86" stroke-width="3" opacity=".45"/>
+                <path d="M215 262 C250 228 300 236 330 214 S400 190 470 196" fill="none" stroke="#8d9a86" stroke-width="3" opacity=".4"/>
+                <ellipse cx="303" cy="121" rx="58" ry="33" fill="#24603d"/>
+                <ellipse cx="303" cy="120" rx="50" ry="28" fill="url(#sc-mow2)"/>
+                <ellipse cx="292" cy="112" rx="30" ry="14" fill="#ffffff" opacity=".06"/>
+                <g><ellipse cx="236" cy="182" rx="26" ry="12" fill="#0b2418" opacity=".55" transform="translate(3 3)"/><ellipse cx="236" cy="182" rx="26" ry="12" fill="url(#sc-sand)"/><path d="M212 180 C220 172 250 172 260 180" fill="none" stroke="#a88f58" stroke-width="2" opacity=".7"/></g>
+                <g><ellipse cx="364" cy="142" rx="17" ry="8" fill="#0b2418" opacity=".55" transform="translate(2 2)"/><ellipse cx="364" cy="142" rx="17" ry="8" fill="url(#sc-sand)"/><path d="M349 141 C355 136 372 136 379 141" fill="none" stroke="#a88f58" stroke-width="1.6" opacity=".7"/></g>
+                <g transform="translate(-16 -40)">
+                <path d="M356 214 C372 196 420 192 444 204 S452 236 420 240 S348 236 356 214Z" fill="#0f2f20" transform="translate(-2 3)"/>
+                <path d="M356 214 C372 196 420 192 444 204 S452 236 420 240 S348 236 356 214Z" fill="url(#sc-water)"/>
+                <path class="sc-glint" d="M378 210 h22 M392 218 h28 M384 226 h18" stroke="#d7eef5" stroke-width="1.2" stroke-linecap="round" opacity=".5"/>
+                </g>
+                <g class="sc-trees">
+                  <g transform="translate(92 150)"><ellipse cx="9" cy="7" rx="22" ry="12" fill="#06160f" opacity=".5"/><circle r="17" fill="#1b5534"/><circle cx="-5" cy="-5" r="10" fill="#2a7148"/><circle cx="-7" cy="-7" r="4" fill="#3a8a5a" opacity=".7"/></g>
+                  <g transform="translate(64 200)"><ellipse cx="9" cy="7" rx="24" ry="13" fill="#06160f" opacity=".5"/><circle r="19" fill="#184f30"/><circle cx="-6" cy="-5" r="11" fill="#286c44"/></g>
+                  <g transform="translate(118 96)"><ellipse cx="8" cy="6" rx="18" ry="10" fill="#06160f" opacity=".5"/><circle r="14" fill="#1b5534"/><circle cx="-4" cy="-4" r="8" fill="#2a7148"/></g>
+                  <g transform="translate(140 58)"><ellipse cx="7" cy="5" rx="14" ry="8" fill="#06160f" opacity=".5"/><circle r="11" fill="#184f30"/><circle cx="-3" cy="-3" r="6" fill="#286c44"/></g>
+                  <g transform="translate(410 88)"><ellipse cx="8" cy="6" rx="18" ry="10" fill="#06160f" opacity=".5"/><circle r="14" fill="#1b5534"/><circle cx="-4" cy="-4" r="8" fill="#2a7148"/></g>
+                  <g transform="translate(438 132)"><ellipse cx="9" cy="7" rx="22" ry="12" fill="#06160f" opacity=".5"/><circle r="17" fill="#184f30"/><circle cx="-5" cy="-5" r="10" fill="#286c44"/></g>
+                  <g transform="translate(228 70)"><ellipse cx="7" cy="5" rx="14" ry="8" fill="#06160f" opacity=".5"/><circle r="11" fill="#1b5534"/><circle cx="-3" cy="-3" r="6" fill="#2a7148"/></g>
+                </g>
+                <path class="sc-route" d="M150 262 C178 215 215 175 262 148 S296 126 309 121" fill="none" stroke="#d8b34a" stroke-width="1.4" stroke-dasharray="3 5"/>
+                <path d="M311 121 l26 9" stroke="#06160f" stroke-width="2.2" opacity=".35" stroke-linecap="round"/>
+                <ellipse cx="311" cy="121" rx="3.4" ry="1.8" fill="#04110b"/>
+                <rect width="468" height="260" filter="url(#sc-grain)" opacity=".22"/>
+              </svg>
+              <i class="sc-shade s1"></i><i class="sc-shade s2"></i>
+              <span class="sc-pin"><i class="sc-pole"></i><i class="sc-flag"></i></span>
+            </div>
           </div>
+          <i class="sc-cloud c1"></i><i class="sc-cloud c2"></i>
           <div class="sc-tag">TODAY'S HOLE ・ <span id="sc-topic"></span></div>
         </div>
         <h1><span class="en">WIKI GOLF</span><span class="ja">ウィキゴルフ</span></h1>
@@ -335,6 +367,6 @@
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=11"></script>
+  <script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

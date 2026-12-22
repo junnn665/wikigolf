@@ -633,24 +633,34 @@ body[data-fs="2"] .lb { font-size: 15px; }
 
 /* ---------- ホーム：コースの空撮（案1） ---------- */
 .scene { position: relative; aspect-ratio: 390 / 250; max-height: 420px; margin: calc(-1 * max(10px, env(safe-area-inset-top))) -14px 0; overflow: hidden; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
-.sc-cam { position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: 390 / 260; transform-origin: 64% 48%; }
-.sc-cam svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-cam { position: absolute; inset: 0; perspective: 640px; perspective-origin: 50% 0%; transform-origin: 62% 52%; }
+.sc-world { position: absolute; left: -14%; right: -14%; top: -10%; bottom: -8%; transform: rotateX(34deg) scale(1.08); transform-origin: 50% 60%; transform-style: preserve-3d; animation: drone 26s ease-in-out infinite alternate; }
+@keyframes drone { from { transform: rotateX(34deg) scale(1.08) translate(-1.5%, 0) rotateZ(-1deg); } to { transform: rotateX(32deg) scale(1.12) translate(1.5%, -1%) rotateZ(1deg); } }
+.sc-world svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sc-route { animation: route 1.6s linear infinite; }
-@keyframes route { to { stroke-dashoffset: -18; } }
-.sc-pole { position: absolute; left: 65.1%; top: 30.8%; width: 2px; height: 18.5%; background: var(--ink); }
-.sc-flag { position: absolute; left: calc(65.1% + 2px); top: 31.2%; width: 5.6%; height: 5.4%; background: var(--pin, var(--gold)); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: scflag 1.6s ease-in-out infinite; }
-@keyframes scflag { 50% { transform: skewY(-7deg) scaleX(.9); } }
-.sc-cloud { position: absolute; left: 0; height: 16px; border-radius: 10px; background: var(--ink); opacity: .07; animation: cloud 34s linear infinite; }
-.sc-cloud.c1 { top: 14%; width: 120px; animation-delay: -10s; }
-.sc-cloud.c2 { top: 32%; width: 80px; height: 12px; opacity: .06; animation-duration: 46s; animation-delay: -28s; }
-@keyframes cloud { from { transform: translateX(-140px); } to { transform: translateX(600px); } }
+@keyframes route { to { stroke-dashoffset: -16; } }
+.sc-glint { animation: glint 3.2s ease-in-out infinite; }
+@keyframes glint { 50% { opacity: .1; transform: translateX(4px); } }
+/* ピンは地面から立てる（地面の傾きを打ち消す） */
+.sc-pin { position: absolute; left: 66.45%; top: 46.5%; width: 0; height: 22%; transform: translateY(-100%) rotateX(-34deg); transform-origin: 0 100%; }
+.sc-pole { position: absolute; left: -1px; bottom: 0; width: 2px; height: 100%; background: linear-gradient(90deg, #fff, #c9c4b4); }
+.sc-flag { position: absolute; left: 1px; top: 0; width: 26px; height: 17px; background: var(--pin, var(--gold)); clip-path: polygon(0 0, 100% 45%, 0 100%); transform-origin: 0 50%; animation: scflag 1.6s ease-in-out infinite; }
+@keyframes scflag { 50% { transform: skewY(-8deg) scaleX(.88); } }
+/* 雲の影が地面を流れる */
+.sc-shade { position: absolute; top: 18%; left: 0; width: 34%; height: 26%; border-radius: 50%; background: #020b06; opacity: .22; filter: blur(14px); animation: shade 38s linear infinite; }
+.sc-shade.s2 { top: 52%; width: 26%; height: 20%; opacity: .18; animation-duration: 52s; animation-delay: -30s; }
+@keyframes shade { from { transform: translateX(-60%); } to { transform: translateX(330%); } }
+.sc-cloud { position: absolute; left: 0; border-radius: 50%; background: #f3efe2; opacity: .1; filter: blur(8px); animation: cloud 34s linear infinite; }
+.sc-cloud.c1 { top: 8%; width: 170px; height: 34px; animation-delay: -10s; }
+.sc-cloud.c2 { top: 26%; width: 110px; height: 24px; opacity: .08; animation-duration: 46s; animation-delay: -28s; }
+@keyframes cloud { from { transform: translateX(-180px); } to { transform: translateX(620px); } }
 .sc-tag { position: absolute; left: 14px; top: calc(max(10px, env(safe-area-inset-top)) + 4px); font-family: var(--num); font-size: 11px; letter-spacing: .2em; color: var(--gold); }
 .sc-tag span { font-family: "Noto Sans JP", sans-serif; letter-spacing: .05em; color: var(--ink); }
 .hero:has(.scene) { padding-top: 0; }
 .scene + h1 { position: relative; margin-top: -54px; }
 /* はじめて開いたとき：カメラが下りてきて、ロゴ → メニューの順に出る */
 #home.intro .sc-cam { animation: cam 2.2s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes cam { from { transform: scale(2.2) translateY(30px); } }
+@keyframes cam { from { transform: scale(2.4) translateY(40px); opacity: .4; } }
 #home.intro .hero h1 { animation: hup .8s 1.4s both; }
 #home.intro .hero .hcp, #home.intro .hero .lead { animation: hup .6s 1.6s both; }
 #home.intro .menu > * { animation: hup .5s both; animation-delay: calc(1.8s + var(--i, 0) * .07s); }
@@ -664,7 +674,8 @@ body[data-fs="2"] .lb { font-size: 15px; }
 .tt-crest { position: relative; width: 200px; height: 200px; animation: float 4s ease-in-out infinite; }
 .tt-crest svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tt-flag { position: absolute; left: 57.9%; top: 25.8%; width: 18.8%; height: 13.3%; background: var(--pin, var(--gold)); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: scflag 1.8s ease-in-out infinite; }
-.tt-ball { position: absolute; left: 70px; top: 133px; width: 15px; height: 15px; border-radius: 50%; background: var(--ball, #fff); }
+.tt-ball { position: absolute; left: 70px; top: 133px; width: 15px; height: 15px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #fff 0 18%, #eceee9 45%, #a9b0a8 100%); box-shadow: 2px 2px 3px rgba(0, 0, 0, .45); }
+.tt-ball::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(0, 0, 0, .12) 0 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .tt-cup { position: absolute; left: 93px; top: 132px; width: 40px; height: 30px; border-radius: 50%; border: 2px solid var(--gold); opacity: 0; }
 .title-scr.go .tt-ball { animation: roll 1.1s cubic-bezier(.3, .6, .4, 1) both; }
 .title-scr.go .tt-cup { animation: cupin .6s 1s both; }
