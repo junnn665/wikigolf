@@ -32,13 +32,21 @@ export function apply(svg) {
     <filter id="hd-leaf" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="5"/><feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter>
     <filter id="hd-blur2"><feGaussianBlur stdDeviation="2.2"/></filter>
     <filter id="hd-blur5"><feGaussianBlur stdDeviation="6"/></filter>
+    <radialGradient id="hd-sakura" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#f7d4de"/><stop offset=".5" stop-color="#d996a9"/><stop offset="1" stop-color="#8a5466"/></radialGradient>
+    <radialGradient id="hd-aut1" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e8964a"/><stop offset=".5" stop-color="#b8532c"/><stop offset="1" stop-color="#6a2a18"/></radialGradient>
+    <radialGradient id="hd-aut2" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e2c25a"/><stop offset=".5" stop-color="#a8892e"/><stop offset="1" stop-color="#5a4a1a"/></radialGradient>
+    <radialGradient id="hd-bare" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#8c8476"/><stop offset=".55" stop-color="#5a5248"/><stop offset="1" stop-color="#2e2a26"/></radialGradient>
+    <radialGradient id="hd-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe3a0" stop-opacity=".75"/><stop offset="1" stop-color="#ffe3a0" stop-opacity="0"/></radialGradient>
+    <linearGradient id="hd-mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef3f0" stop-opacity=".05"/><stop offset="1" stop-color="#eef3f0" stop-opacity=".5"/></linearGradient>
+    <filter id="hd-dormant"><feColorMatrix type="saturate" values=".35"/><feComponentTransfer><feFuncR type="linear" slope="1.25" intercept=".04"/><feFuncG type="linear" slope="1.1"/></feComponentTransfer></filter>
     <filter id="hd-edge" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter>
   `);
 
   const fw = svg.querySelector('path[stroke="url(#sc-mow)"]');
   const d = fw.getAttribute('d');
   // ファーストカット（フェアウェイのまわりの少し長い芝）
-  fw.before(el('path', { d, fill: 'none', stroke: '#245e3b', 'stroke-width': 76, 'stroke-linecap': 'round', filter: 'url(#hd-edge)' }));
+  fw.setAttribute('data-g', '1');
+  fw.before(el('path', { 'data-g': '1', d, fill: 'none', stroke: '#245e3b', 'stroke-width': 76, 'stroke-linecap': 'round', filter: 'url(#hd-edge)' }));
   // 刈り目のしまに、ゆるい光のむら
   fw.after(el('path', { d, fill: 'none', stroke: '#c9f0c4', 'stroke-width': 62, 'stroke-linecap': 'round', opacity: '.07', 'stroke-dasharray': '40 60' }));
   // ティーグラウンド
@@ -46,6 +54,9 @@ export function apply(svg) {
 
   // グリーン：ふちの段差と、なだらかな傾き
   const g = svg.querySelector('ellipse[fill="url(#sc-mow2)"]');
+  g.setAttribute('data-g', '1');
+  const fringe = svg.querySelector('ellipse[fill="#24603d"]');
+  if (fringe) fringe.setAttribute('data-g', '1');
   g.after(el('ellipse', { cx: 303, cy: 120, rx: 50, ry: 28, fill: 'url(#hd-green)' }));
   g.after(el('ellipse', { cx: 303, cy: 121, rx: 50, ry: 28, fill: 'none', stroke: '#0f3a22', 'stroke-width': 1.4, opacity: '.6' }));
 
@@ -95,11 +106,12 @@ export function apply(svg) {
   for (const t of list) {
     el('ellipse', { cx: t.x + t.r * 0.7, cy: t.y + t.r * 0.55, rx: t.r * 1.15, ry: t.r * 0.7, fill: '#03110a' }, shadows);
     if (t.kind === 'pine') {
-      el('circle', { cx: t.x, cy: t.y, r: t.r * 0.8, fill: 'url(#hd-pine)' }, crowns);
-      el('circle', { cx: t.x - t.r * 0.2, cy: t.y - t.r * 0.2, r: t.r * 0.35, fill: '#3e8a60', opacity: '.5' }, crowns);
+      el('circle', { cx: t.x, cy: t.y, r: t.r * 0.8, fill: 'url(#hd-pine)', 'data-t': 'p' }, crowns);
+      el('circle', { cx: t.x - t.r * 0.2, cy: t.y - t.r * 0.2, r: t.r * 0.35, fill: '#3e8a60', opacity: '.5', 'data-h': 'p' }, crowns);
     } else {
-      el('circle', { cx: t.x, cy: t.y, r: t.r, fill: t.kind === 'b' ? 'url(#hd-tree2)' : 'url(#hd-tree)' }, crowns);
-      el('circle', { cx: t.x - t.r * 0.35, cy: t.y - t.r * 0.35, r: t.r * 0.45, fill: t.kind === 'b' ? '#6e9f5e' : '#5aa86f', opacity: '.28' }, crowns);
+      const kk = t.kind === 'a' && Math.round(t.x + t.y) % 3 === 0 ? 'c' : t.kind; // 'c' は秋に黄色くなる木
+      el('circle', { cx: t.x, cy: t.y, r: t.r, fill: t.kind === 'b' ? 'url(#hd-tree2)' : 'url(#hd-tree)', 'data-t': kk }, crowns);
+      el('circle', { cx: t.x - t.r * 0.35, cy: t.y - t.r * 0.35, r: t.r * 0.45, fill: t.kind === 'b' ? '#6e9f5e' : '#5aa86f', opacity: '.28', 'data-h': kk }, crowns);
     }
   }
   old.replaceWith(trees);
@@ -108,4 +120,48 @@ export function apply(svg) {
   const grain = svg.querySelector('rect[filter="url(#sc-grain)"]');
   grain.before(el('rect', { width: 468, height: 260, fill: 'url(#hd-sun)', style: 'mix-blend-mode:soft-light' }));
   grain.before(el('rect', { width: 468, height: 260, fill: 'url(#hd-sun)', opacity: '.5' }));
+  // 季節と時間帯（mood で切りかえる）
+  grain.before(el('ellipse', { id: 'hd-lampg', cx: 311, cy: 121, rx: 46, ry: 26, fill: 'url(#hd-lamp)', opacity: '0', style: 'mix-blend-mode:screen' }));
+  grain.before(el('rect', { id: 'hd-tod1', width: 468, height: 260, fill: '#000', opacity: '0' }));
+  grain.before(el('rect', { id: 'hd-tod2', width: 468, height: 260, fill: '#000', opacity: '0' }));
+}
+
+// ---------- 季節と時間帯 ----------
+const TREE = {
+  summer: { a: 'url(#hd-tree)', b: 'url(#hd-tree2)', c: 'url(#hd-tree)', ha: '#5aa86f', hb: '#6e9f5e', hc: '#5aa86f', ho: '.28' },
+  spring: { a: 'url(#hd-tree)', b: 'url(#hd-sakura)', c: 'url(#hd-tree2)', ha: '#6cb87a', hb: '#fbe6ec', hc: '#6e9f5e', ho: '.35' },
+  autumn: { a: 'url(#hd-tree2)', b: 'url(#hd-aut1)', c: 'url(#hd-aut2)', ha: '#8aa05a', hb: '#f2b070', hc: '#f0d878', ho: '.35' },
+  winter: { a: 'url(#hd-bare)', b: 'url(#hd-bare)', c: 'url(#hd-bare)', ha: '#c9c4b8', hb: '#c9c4b8', hc: '#c9c4b8', ho: '.3' },
+};
+const GROUND = {
+  summer: ['#123826', '0 0 0 0 .2  0 0 0 0 .45  0 0 0 0 .26  1.4 0 0 0 -.55'],
+  spring: ['#14402a', '0 0 0 0 .24  0 0 0 0 .52  0 0 0 0 .28  1.4 0 0 0 -.55'],
+  autumn: ['#2a3a22', '0 0 0 0 .42  0 0 0 0 .44  0 0 0 0 .2  1.4 0 0 0 -.55'],
+  winter: ['#3d4a40', '0 0 0 0 .86  0 0 0 0 .9  0 0 0 0 .88  1.5 0 0 0 -.5'],
+};
+const TOD = {
+  morning: [['#fff1d6', '.14', 'soft-light'], ['url(#hd-mist)', '.9', 'normal']],
+  day: [['#000', '0', 'normal'], ['#000', '0', 'normal']],
+  dusk: [['#ff8a3c', '.6', 'soft-light'], ['#4a2440', '.28', 'multiply']],
+  night: [['#081634', '.7', 'multiply'], ['#1a2c5a', '.25', 'screen']],
+};
+/** 空撮の季節（spring/summer/autumn/winter）と時間帯（morning/day/dusk/night）を変える */
+export function mood(svg, season, time) {
+  const t = TREE[season] || TREE.summer;
+  svg.querySelectorAll('[data-t]').forEach((e) => { const k = e.dataset.t; if (k !== 'p') e.setAttribute('fill', t[k]); });
+  svg.querySelectorAll('[data-h]').forEach((e) => { const k = e.dataset.h; if (k !== 'p') { e.setAttribute('fill', t['h' + k]); e.setAttribute('opacity', t.ho); } });
+  const [base, cm] = GROUND[season] || GROUND.summer;
+  const rects = svg.querySelectorAll(':scope > rect');
+  rects[0].setAttribute('fill', base);
+  const m = svg.querySelector('#sc-mottle feColorMatrix');
+  if (m) m.setAttribute('values', cm);
+  svg.querySelectorAll('[data-g]').forEach((e) => { if (season === 'winter') e.setAttribute('filter', 'url(#hd-dormant)'); else if (e.getAttribute('filter') === 'url(#hd-dormant)') e.removeAttribute('filter'); });
+  // ファーストカットはもともと輪郭をゆらすフィルタつき
+  const fc = svg.querySelector('path[data-g][stroke="#245e3b"]');
+  if (fc && season !== 'winter') fc.setAttribute('filter', 'url(#hd-edge)');
+  const [a, b] = TOD[time] || TOD.day;
+  [[svg.querySelector('#hd-tod1'), a], [svg.querySelector('#hd-tod2'), b]].forEach(([r, [fill, op, blend]]) => {
+    r.setAttribute('fill', fill); r.setAttribute('opacity', op); r.setAttribute('style', `mix-blend-mode:${blend}`);
+  });
+  svg.querySelector('#hd-lampg').setAttribute('opacity', time === 'night' ? '1' : time === 'dusk' ? '.35' : '0');
 }

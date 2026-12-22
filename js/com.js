@@ -4,8 +4,8 @@
 //  2. 「ゴールにリンクしている記事」へのリンクがあればそこへ
 //  3. なければ、ゴールの記事に出てくる言葉や、なんでもつながる大きな記事（日本・アメリカ合衆国…）へ
 // つよいほど、先読み（候補の記事のリンクを調べる）をして、まちがいが少なくなる
-import * as wiki from './wiki.js?v=16';
-import { sleep, pick } from './util.js?v=16';
+import * as wiki from './wiki.js?v=17';
+import { sleep, pick } from './util.js?v=17';
 
 export const COM_LEVELS = {
   baby: { name: 'はじめて', icon: '🐤', see: 0.35, useBack: 0.05, look: 0, blunder: 0.4, back: 150, wait: [10000, 16000], maxHops: 12, desc: 'ほとんど当てずっぽう。ゴールが見えても気づかないことが多い' },

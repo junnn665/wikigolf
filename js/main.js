@@ -1,18 +1,18 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=16';
-import { Play, shotSquares } from './play.js?v=16';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=16';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=16';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=16';
-import * as wiki from './wiki.js?v=16';
-import { Online } from './net.js?v=16';
-import { onConn, isConnected } from './cloud.js?v=16';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=16';
-import { caddieReview, routeMap } from './review.js?v=16';
-import * as social from './social.js?v=16';
-import { openReplay } from './replay.js?v=16';
-import * as bingo from './bingo.js?v=16';
-import { apply as applyHD } from './scenehd.js?v=16';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=17';
+import { Play, shotSquares } from './play.js?v=17';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=17';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=17';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=17';
+import * as wiki from './wiki.js?v=17';
+import { Online } from './net.js?v=17';
+import { onConn, isConnected } from './cloud.js?v=17';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=17';
+import { caddieReview, routeMap } from './review.js?v=17';
+import * as social from './social.js?v=17';
+import { openReplay } from './replay.js?v=17';
+import * as bingo from './bingo.js?v=17';
+import { apply as applyHD, mood as sceneMood } from './scenehd.js?v=17';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
@@ -837,7 +837,7 @@ function openDex() {
 // ---------- ホーム ----------
 function renderHome() {
   renderDailySub();
-  { const p = dailyPair(); $('sc-topic').textContent = `${p.start} → ${p.goal}`; }
+  { const p = dailyPair(); $('sc-topic').textContent = `${p.start} → ${p.goal}`; setMood(p); }
   const sv = ls.json(SAVE, null);
   const el = $('resume');
   if (sv && sv.sess && sv.hole && Date.now() - sv.t < 12 * 3600 * 1000) {
@@ -974,6 +974,55 @@ window.addEventListener('beforeunload', (e) => {
   if (document.body.dataset.screen === 'play') { e.preventDefault(); e.returnValue = ''; }
 });
 
+/** ホームの空撮の季節と時間帯：お題のことばで決まり、なければ今日の日付と時刻で決まる */
+const SEASON_JA = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+const TIME_JA = { morning: '朝', day: '昼', dusk: '夕方', night: '夜' };
+function pickMood(pair, now = new Date()) {
+  const txt = `${pair.start} ${pair.goal}`;
+  const m = now.getMonth() + 1; const h = now.getHours();
+  let season = m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter';
+  let time = h >= 5 && h < 10 ? 'morning' : h >= 10 && h < 16 ? 'day' : h >= 16 && h < 19 ? 'dusk' : 'night';
+  let byTopic = false;
+  const kw = [
+    [/雪|冬|スキー|スケート|氷|クリスマス|正月|サンタ|ペンギン|北極|南極/, 'season', 'winter'],
+    [/桜|サクラ|春|花見|入学|卒業|ひな祭り|梅/, 'season', 'spring'],
+    [/紅葉|秋|ハロウィン|月見|もみじ|栗|きのこ|キノコ|稲/, 'season', 'autumn'],
+    [/夏|海|花火|祭|プール|かき氷|ひまわり|ヒマワリ|カブトムシ|セミ|甲子園/, 'season', 'summer'],
+    [/夜|月$|^月|星|宇宙|銀河|ホタル|フクロウ|吸血鬼|ドラキュラ|オーロラ|天体/, 'time', 'night'],
+    [/夕|日没|黄昏|たそがれ/, 'time', 'dusk'],
+    [/朝|日の出|夜明け|ニワトリ|ラジオ体操|モーニング/, 'time', 'morning'],
+  ];
+  for (const [re, k, v] of kw) if (re.test(txt)) { if (k === 'season') season = v; else time = v; byTopic = true; }
+  return { season, time, byTopic };
+}
+let moodKey = '';
+function setMood(pair) {
+  const sc = document.querySelector('#home .scene');
+  const svg = sc && sc.querySelector('svg');
+  if (!svg || !svg.querySelector('#hd-tod1')) return;
+  const q = new URLSearchParams(location.search).get('mood'); // テスト用：?mood=autumn-dusk
+  let { season, time } = pickMood(pair);
+  if (q && /^(spring|summer|autumn|winter)-(morning|day|dusk|night)$/.test(q)) [season, time] = q.split('-');
+  const key = `${season}-${time}`;
+  if (key === moodKey) return;
+  moodKey = key;
+  sceneMood(svg, season, time);
+  sc.dataset.season = season;
+  sc.dataset.time = time;
+  // 舞うもの：春は花びら、秋は落ち葉、冬は雪
+  sc.querySelectorAll('.sc-fx').forEach((e) => e.remove());
+  if (season !== 'summer') {
+    for (let i = 0; i < 14; i++) {
+      const e = document.createElement('i');
+      e.className = 'sc-fx';
+      e.style.cssText = `left:${(i * 37) % 100}%;--d:${7 + ((i * 13) % 7)}s;--dl:-${(i * 1.7) % 9}s;--x:${((i * 29) % 60) - 30}px;--s:${0.6 + ((i * 7) % 5) / 6}`;
+      sc.appendChild(e);
+    }
+  }
+  const tag = $('sc-mood');
+  if (tag) tag.textContent = `${SEASON_JA[season]}の${TIME_JA[time]}`;
+}
+
 // 比較用（compare.html から使う）：?scene=plain で前の絵、?scene=3d で3D版、?scenePhoto=<Commonsの画像URL> で写真版
 (() => {
   const q = new URLSearchParams(location.search);
@@ -983,7 +1032,7 @@ window.addEventListener('beforeunload', (e) => {
   if (kind !== 'plain' && kind !== '3d' && !q.get('scenePhoto')) { applyHD(sc.querySelector('svg')); return; }
   if (kind === 'plain') return;
   if (kind === '3d') {
-    import('./scene3d.js?v=16').then((m) => {
+    import('./scene3d.js?v=17').then((m) => {
       sc.classList.add('three');
       const box = document.createElement('div');
       box.className = 'sc-3dbox';
