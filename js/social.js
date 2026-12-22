@@ -1,7 +1,7 @@
 // ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
-import { ls, PID, myName, esc, toast, sfx } from './util.js?v=15';
-import { NET, ensureNet, hashKey, top } from './cloud.js?v=15';
-import { dailyKey } from './topics.js?v=15';
+import { ls, PID, myName, esc, toast, sfx } from './util.js?v=16';
+import { NET, ensureNet, hashKey, top } from './cloud.js?v=16';
+import { dailyKey } from './topics.js?v=16';
 
 const GHOSTS = 'rooms/wgolf-ghosts';
 const DAILY = 'rooms/wgolf-daily';

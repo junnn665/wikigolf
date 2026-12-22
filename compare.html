@@ -38,10 +38,10 @@
   <label><button type="button" id="replay" style="all:unset;cursor:pointer">▶ 4つとも最初から</button></label>
 </div>
 <div class="pair">
-  <div class="col"><div class="lab">いま</div><div class="box"><iframe id="f-now" title="いまのホーム"></iframe></div></div>
+  <div class="col"><div class="lab">前の絵</div><div class="box"><iframe id="f-now" title="いまのホーム"></iframe></div></div>
   <div class="col"><div class="lab">案1 本物の空撮写真</div><div class="box"><iframe id="f-photo" title="案1 写真"></iframe></div></div>
   <div class="col"><div class="lab">案2 3D（WebGL）</div><div class="box"><iframe id="f-3d" title="案2 3D"></iframe></div></div>
-  <div class="col"><div class="lab">案3 いまの絵を描きこむ</div><div class="box"><iframe id="f-hd" title="案3 描きこみ"></iframe></div></div>
+  <div class="col"><div class="lab">案3 描きこみ（いまのホーム）</div><div class="box"><iframe id="f-hd" title="案3 描きこみ"></iframe></div></div>
 </div>
 <p class="msg" id="msg">写真をさがしています…</p>
 <div class="cands" id="cands"></div>
@@ -60,9 +60,9 @@
   const strip = (h) => { const d = document.createElement('div'); d.innerHTML = h || ''; return (d.textContent || '').trim().replace(/\s+/g, ' '); };
   function load() {
     const v = Date.now();
-    $('f-now').src = `index.html?cmp=${v}`;
+    $('f-now').src = `index.html?scene=plain&cmp=${v}`;
     $('f-3d').src = `index.html?scene=3d&cmp=${v}`;
-    $('f-hd').src = `index.html?scene=hd&cmp=${v}`;
+    $('f-hd').src = `index.html?cmp=${v}`;
     if (!cur) { $('f-photo').srcdoc = '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c2f20;color:#9fc3ae;font:14px sans-serif">写真を読みこみ中…</body>'; return; }
     $('f-photo').removeAttribute('srcdoc');
     const q = new URLSearchParams({ scenePhoto: cur.url, credit: cur.credit, tilt: $('tilt').checked ? '1' : '0', tint: $('tint').checked ? '1' : '0', cmp: v });
