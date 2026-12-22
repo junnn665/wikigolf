@@ -659,12 +659,12 @@ body[data-fs="2"] .lb { font-size: 15px; }
 .hero:has(.scene) { padding-top: 0; }
 .scene + h1 { position: relative; margin-top: -54px; }
 /* はじめて開いたとき：カメラが下りてきて、ロゴ → メニューの順に出る */
-#home.intro .sc-cam { animation: cam 2.2s cubic-bezier(.2, .8, .2, 1) both; }
+#home.a-intro .sc-cam { animation: cam 1.8s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes cam { from { transform: scale(2.4) translateY(40px); opacity: .4; } }
-#home.intro .hero h1 { animation: hup .8s 1.4s both; }
-#home.intro .hero .hcp, #home.intro .hero .lead { animation: hup .6s 1.6s both; }
-#home.intro .menu > * { animation: hup .5s both; animation-delay: calc(1.8s + var(--i, 0) * .07s); }
-#home.enter .menu > * { animation: hup .35s both; animation-delay: calc(var(--i, 0) * .04s); }
+#home.a-intro .hero h1 { animation: hup .7s .8s both; }
+#home.a-intro .hero .hcp, #home.a-intro .hero .lead { animation: hup .5s 1s both; }
+#home.a-intro .menu > * { animation: hup .5s both; animation-delay: calc(1.15s + var(--i, 0) * .06s); }
+#home.a-enter .menu > * { animation: hup .35s both; animation-delay: calc(var(--i, 0) * .04s); }
 @keyframes hup { from { transform: translateY(22px); opacity: 0; } }
 
 /* ---------- タイトル画面（案10） ---------- */
@@ -688,5 +688,56 @@ body[data-fs="2"] .lb { font-size: 15px; }
 @keyframes blinkT { 50% { opacity: .25; } }
 .tt-credit { position: absolute; left: 8px; right: 8px; font-size: 10.5px !important; bottom: max(24px, env(safe-area-inset-bottom)); font-size: 11px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
-  .scene *, .title-scr, .title-scr *, #home.intro *, #home.enter * { animation: none !important; transition: none !important; }
+  .scene *, .title-scr, .title-scr *, #home.a-intro *, #home.a-enter * { animation: none !important; transition: none !important; }
+}
+
+/* ---------- 画面ごとの動き ---------- */
+/* ふつうの画面：中身が上から順に、少し下から出る */
+.screen.a-enter:not(#play):not(#result) > *:not(.hidden) { animation: hup .38s both; }
+.screen.a-enter > :nth-child(2) { animation-delay: .05s !important; }
+.screen.a-enter > :nth-child(3) { animation-delay: .1s !important; }
+.screen.a-enter > :nth-child(4) { animation-delay: .15s !important; }
+.screen.a-enter > :nth-child(5) { animation-delay: .2s !important; }
+.screen.a-enter > :nth-child(n+6) { animation-delay: .25s !important; }
+.screen.a-enter .stats > div { animation: pop .45s both; }
+.screen.a-enter .stats > div:nth-child(2) { animation-delay: .12s; }
+.screen.a-enter .stats > div:nth-child(3) { animation-delay: .24s; }
+.screen.a-enter .stats > div:nth-child(4) { animation-delay: .36s; }
+.screen.a-enter .bdg { animation: hup .35s both; animation-delay: calc(.2s + var(--i, 0) * .025s); }
+.screen.a-enter .bdg.got .bdg-i { animation: shine 1s both; animation-delay: calc(.5s + var(--i, 0) * .025s); }
+@keyframes pop { 0% { transform: scale(.7); opacity: 0; } 70% { transform: scale(1.05); } 100% { transform: scale(1); } }
+@keyframes shine { 0% { transform: rotateY(0); } 60% { transform: rotateY(360deg); filter: brightness(1.6); } 100% { transform: rotateY(360deg); } }
+/* プレイ画面：上の中継帯が上から、下のボタンが下から */
+#play.a-enter .hud { animation: hdown .45s both; }
+#play.a-enter .controls { animation: hup .45s .1s both; }
+@keyframes hdown { from { transform: translateY(-100%); } }
+#pl-strokes.tick { animation: tick .45s; display: inline-block; }
+@keyframes tick { 0% { transform: scale(1); } 35% { transform: scale(1.45); color: var(--gold); } 100% { transform: scale(1); } }
+.article .wg-in { animation: artin .35s ease-out both; }
+@keyframes artin { from { opacity: 0; transform: translateY(10px); } }
+/* 結果：中継のスコア発表のように */
+#result.a-reveal .res-head { animation: wipe .55s cubic-bezier(.3, .9, .3, 1) both; }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+#result.a-reveal .res-en { animation: track .7s .25s both; }
+@keyframes track { from { letter-spacing: .6em; opacity: 0; } }
+#result.a-reveal .res-title { animation: pop .5s .45s both; }
+#result.a-reveal .res-sub, #result.a-reveal .res-topic { animation: hup .4s .6s both; }
+#result.a-reveal .res-body > * { animation: rowin .4s both; animation-delay: .7s; }
+#result.a-reveal .res-body > :nth-child(2) { animation-delay: .8s; }
+#result.a-reveal .res-body > :nth-child(3) { animation-delay: .9s; }
+#result.a-reveal .res-body > :nth-child(4) { animation-delay: 1s; }
+#result.a-reveal .res-body > :nth-child(5) { animation-delay: 1.1s; }
+#result.a-reveal .res-body > :nth-child(6) { animation-delay: 1.2s; }
+#result.a-reveal .res-body > :nth-child(n+7) { animation-delay: 1.3s; }
+#result.a-reveal .ptb { animation: pop .45s 1.2s both; }
+#result.a-reveal .res-btns, #result.a-reveal #res-btns { animation: hup .4s 1.4s both; }
+@keyframes rowin { from { opacity: 0; transform: translateX(-18px); } }
+/* 待合室：入ってきた人がぽんと出る */
+#lb-players li.joined { animation: joined .6s both; }
+@keyframes joined { 0% { transform: scale(.85); opacity: 0; background: rgba(216, 179, 74, .35); } 60% { transform: scale(1.02); } 100% { transform: scale(1); } }
+/* ビンゴ：マスを取ったらスタンプ */
+.bg-mini span.got { animation: stampin .6s both; }
+@keyframes stampin { 0% { transform: scale(1.8) rotate(-10deg); opacity: 0; } 60% { transform: scale(.9); opacity: 1; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .screen.a-enter *, .screen.a-enter > *, #result.a-reveal *, #play .hud, #play .controls, #pl-strokes.tick, .article .wg-in, #lb-players li.joined, .bg-mini span.got { animation: none !important; }
 }

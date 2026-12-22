@@ -1,8 +1,8 @@
 // プレイ画面：記事を表示して、青いリンクをタップするごとに1打
-import * as wiki from './wiki.js?v=12';
-import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=12';
-import { toPar, scoreName } from './golf.js?v=12';
-import { withMark, myMark } from './social.js?v=12';
+import * as wiki from './wiki.js?v=14';
+import { $, esc, toast, sfx, openModal, fmtTime } from './util.js?v=14';
+import { toPar, scoreName } from './golf.js?v=14';
+import { withMark, myMark } from './social.js?v=14';
 
 let current = null;
 // ブラウザの「戻る」は1打戻る扱い（#4）
@@ -116,7 +116,11 @@ export class Play {
   renderTop() {
     $('pl-start').textContent = this.start;
     $('pl-goal').textContent = this.goal;
-    $('pl-strokes').textContent = this.strokes;
+    const sEl = $('pl-strokes');
+    if (sEl.textContent !== String(this.strokes)) {
+      sEl.textContent = this.strokes;
+      sEl.classList.remove('tick'); void sEl.offsetWidth; sEl.classList.add('tick');
+    }
     $('pl-par').textContent = this.par == null ? 'PAR –' : `PAR ${this.par}`;
     $('pl-back').disabled = this.path.length < 2 || this.done || this.gaveUp;
     const left = ['d', 'i', 'p'].filter((k) => !this.clubsUsed[k]).length;
@@ -248,7 +252,7 @@ export class Play {
     const root = tpl.content.querySelector('.mw-parser-output') || tpl.content;
     const nodes = [...root.childNodes];
     const box = document.createElement('div');
-    box.className = 'mw-parser-output';
+    box.className = 'mw-parser-output wg-in';
     art.innerHTML = '';
     art.appendChild(box);
     art.scrollTop = 0;

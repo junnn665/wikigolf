@@ -1,10 +1,10 @@
 // ビンゴ：5×5のマスに記事名が並ぶ。通った記事のマスが埋まり、決めた列数そろえたら勝ち
 // まんなかは FREE。カードは「今日のビンゴ」（日付で決まるのでみんな同じ）か、ランダム
-import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=12';
-import { TOPICS, dailyKey } from './topics.js?v=12';
-import * as wiki from './wiki.js?v=12';
-import { Play } from './play.js?v=12';
-import * as social from './social.js?v=12';
+import { $, esc, ls, toast, sfx, openModal, fmtTime, rng } from './util.js?v=14';
+import { TOPICS, dailyKey } from './topics.js?v=14';
+import * as wiki from './wiki.js?v=14';
+import { Play } from './play.js?v=14';
+import * as social from './social.js?v=14';
 
 const FREE = 12;
 /** そろう列：よこ5・たて5・ななめ2 */
@@ -97,7 +97,7 @@ export async function playBingo(app, opt) {
   const lineSet = () => new Set(doneLines(marked).flat());
   const miniHtml = () => {
     const ls_ = lineSet();
-    return `<div class="bg-mini">${cells.map((c, i) => `<span class="${i === FREE ? 'free' : ''} ${marked[i] ? 'on' : ''} ${ls_.has(i) ? 'line' : ''}">${i === FREE ? '★' : esc(short(c))}</span>`).join('')}</div>`;
+    return `<div class="bg-mini">${cells.map((c, i) => `<span class="${i === FREE ? 'free' : ''} ${marked[i] ? 'on' : ''} ${ls_.has(i) ? 'line' : ''} ${i === g.gotI && Date.now() - g.gotAt < 900 ? 'got' : ''}">${i === FREE ? '★' : esc(short(c))}</span>`).join('')}</div>`;
   };
   const head = () => `BINGO<span class="bh-sub">${doneLines(marked).length} / ${lines}列 ・ マス ${marked.filter(Boolean).length - 1}/24 ・ タップでカード</span>`;
   const rivalsHtml = () => {
@@ -120,6 +120,7 @@ export async function playBingo(app, opt) {
       if (i >= 0 && !marked[i]) {
         const before = doneLines(marked).length;
         marked[i] = true;
+        g.gotI = i; g.gotAt = Date.now();
         left.delete(st.cur);
         g.got.push({ t: st.cur, n: st.strokes });
         sfx.ping();

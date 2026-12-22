@@ -10,17 +10,17 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=12';
-import { Play } from './play.js?v=12';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=12';
-import { LEVELS, GENRES } from './topics.js?v=12';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=12';
-import * as wiki from './wiki.js?v=12';
-import * as social from './social.js?v=12';
-import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=12';
-import * as bingo from './bingo.js?v=12';
-import { dailyKey } from './topics.js?v=12';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=12';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=14';
+import { Play } from './play.js?v=14';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=14';
+import { LEVELS, GENRES } from './topics.js?v=14';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=14';
+import * as wiki from './wiki.js?v=14';
+import * as social from './social.js?v=14';
+import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=14';
+import * as bingo from './bingo.js?v=14';
+import { dailyKey } from './topics.js?v=14';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=14';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;
@@ -304,6 +304,9 @@ export class Online {
     }
     const ps = Object.entries(R.players || {}).sort((a, b) => (a[1].joined || 0) - (b[1].joined || 0));
     const playingRound = R.state === 'playing' && R.match ? R.match.round : null;
+    // 新しく入ってきた人だけ、ぽんと出す
+    const seen = this.seenP && this.seenP.code === this.code ? this.seenP.ids : null;
+    this.seenP = { code: this.code, ids: new Set(ps.map(([id]) => id)) };
     $('lb-players').innerHTML = ps.map(([id, p]) => {
       const tags = [];
       if (isCom(p)) tags.push(`COM・${(COM_LEVELS[p.com] || COM_LEVELS.normal).name}`);
@@ -312,7 +315,7 @@ export class Online {
       if (p.lv) tags.push(`Lv${p.lv}`);
       if (R.mode === 'hcp') tags.push(`HC ${fmtHcp(typeof p.hcp === 'number' ? p.hcp : null)}`);
       if (playingRound != null) tags.push(p.round === playingRound ? (p.done ? `CUP IN ${p.strokes}打` : p.gaveUp ? 'ギブアップ' : `プレイ中 ${p.strokes}打`) : '次から参加');
-      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}${isCom(p) ? ' com' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(pn(p))}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
+      return `<li data-pid="${esc(id)}" class="${p.online === false ? 'off' : ''}${isCom(p) ? ' com' : ''}${seen && !seen.has(id) ? ' joined' : ''}"><span class="dot"></span>${id !== PID && this.isFriend(id) ? '<span class="fr">FRIEND</span>' : ''}${esc(pn(p))}${id === PID ? '（あなた）' : ''}<span class="ptag">${esc(tags.join('・'))}</span></li>`;
     }).join('');
     const host = this.isHost();
     const hostBox = $('lb-host');

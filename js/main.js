@@ -1,24 +1,35 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=12';
-import { Play, shotSquares } from './play.js?v=12';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=12';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=12';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=12';
-import * as wiki from './wiki.js?v=12';
-import { Online } from './net.js?v=12';
-import { onConn, isConnected } from './cloud.js?v=12';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=12';
-import { caddieReview, routeMap } from './review.js?v=12';
-import * as social from './social.js?v=12';
-import { openReplay } from './replay.js?v=12';
-import * as bingo from './bingo.js?v=12';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=14';
+import { Play, shotSquares } from './play.js?v=14';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=14';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=14';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=14';
+import * as wiki from './wiki.js?v=14';
+import { Online } from './net.js?v=14';
+import { onConn, isConnected } from './cloud.js?v=14';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=14';
+import { caddieReview, routeMap } from './review.js?v=14';
+import * as social from './social.js?v=14';
+import { openReplay } from './replay.js?v=14';
+import * as bingo from './bingo.js?v=14';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
   SCREENS.forEach((s) => $(s) && $(s).classList.toggle('hidden', s !== id));
   document.body.dataset.screen = id;
   window.scrollTo(0, 0);
-  if (id === 'home') { renderHome(); homeAnim(homeIntroNext ? 'intro' : 'enter'); homeIntroNext = false; }
+  if (id === 'home') { renderHome(); homeAnim(homeIntroNext ? 'a-intro' : 'a-enter'); homeIntroNext = false; }
+  else screenAnim($(id), id === 'result' ? 'a-reveal' : 'a-enter');
+}
+/** 画面に入ったときの動き（中身が少し下から順に出る／結果は中継風に出る） */
+const animT = {};
+function screenAnim(el, kind) {
+  if (!el) return;
+  el.classList.remove('a-enter', 'a-reveal');
+  void el.offsetWidth;
+  el.classList.add(kind);
+  clearTimeout(animT[el.id]);
+  animT[el.id] = setTimeout(() => el.classList.remove(kind), kind === 'a-reveal' ? 2600 : 900);
 }
 
 // ---------- ホームの動き（空撮のカメラ・メニューが順に出る） ----------
@@ -27,11 +38,11 @@ let homeAnimT = 0;
 [...document.querySelectorAll('#home .menu > *')].forEach((el, i) => el.style.setProperty('--i', i));
 function homeAnim(kind) {
   const h = $('home');
-  h.classList.remove('intro', 'enter');
+  h.classList.remove('a-intro', 'a-enter');
   void h.offsetWidth;
   h.classList.add(kind);
   clearTimeout(homeAnimT);
-  homeAnimT = setTimeout(() => h.classList.remove(kind), kind === 'intro' ? 3200 : 1200);
+  homeAnimT = setTimeout(() => h.classList.remove(kind), kind === 'a-intro' ? 2600 : 1200);
 }
 
 /** タイトル画面（TAP TO START → ボールがカップイン → ホーム）。リンクから来たとき・同じタブで2回目は出さない */
@@ -809,7 +820,7 @@ function openDex() {
   const lock = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
   $('dex-body').innerHTML = `<div class="stats"><div><small>BADGES</small><b>${Object.keys(b).length}<span>/${social.BADGES.length}</span></b><i>バッジ</i></div><div><small>ARTICLES</small><b>${entries.length}</b><i>図鑑の記事</i></div><div><small>GENRES</small><b>${ls.json('wg_genres', []).length}<span>/${Object.keys(GENRES).length}</span></b><i>制覇したコース</i></div></div>
     <div class="board-h">BADGES</div>
-    <div class="badges">${social.BADGES.map(([id, name, desc]) => `<div class="bdg ${b[id] ? 'got' : ''}"><div class="bdg-i">${b[id] ? star : lock}</div><b>${esc(name)}</b><small>${esc(desc)}</small></div>`).join('')}</div>
+    <div class="badges">${social.BADGES.map(([id, name, desc], i) => `<div class="bdg ${b[id] ? 'got' : ''}" style="--i:${Math.min(i, 30)}"><div class="bdg-i">${b[id] ? star : lock}</div><b>${esc(name)}</b><small>${esc(desc)}</small></div>`).join('')}</div>
     <div class="board-h" style="margin-top:16px">ARTICLE DEX ・ たどった記事</div>
     <input class="inp" id="dex-q" placeholder="図鑑をさがす" aria-label="図鑑をさがす">
     <ul class="dex-list" id="dex-list"></ul>`;

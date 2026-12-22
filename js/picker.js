@@ -1,8 +1,8 @@
 // お題えらびの部品（ひとり／COM の設定画面と、フレンド対戦の待合室で使う）
-import * as wiki from './wiki.js?v=12';
-import { makePair, LEVELS, GENRES } from './topics.js?v=12';
-import { esc, sfx, toast, ls, openModal } from './util.js?v=12';
-import { favs, topicHistory, toggleFav, isFav } from './social.js?v=12';
+import * as wiki from './wiki.js?v=14';
+import { makePair, LEVELS, GENRES } from './topics.js?v=14';
+import { esc, sfx, toast, ls, openModal } from './util.js?v=14';
+import { favs, topicHistory, toggleFav, isFav } from './social.js?v=14';
 
 export const KINDS = [
   ['easy', 'かんたん'], ['normal', 'ふつう'], ['hard', 'むずかしい'], ['course', 'ジャンル別コース'], ['random', 'ランダム記事'], ['custom', 'じぶんで'],
