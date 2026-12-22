@@ -1,24 +1,61 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=10';
-import { Play, shotSquares } from './play.js?v=10';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=10';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=10';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=10';
-import * as wiki from './wiki.js?v=10';
-import { Online } from './net.js?v=10';
-import { onConn, isConnected } from './cloud.js?v=10';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=10';
-import { caddieReview, routeMap } from './review.js?v=10';
-import * as social from './social.js?v=10';
-import { openReplay } from './replay.js?v=10';
-import * as bingo from './bingo.js?v=10';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=11';
+import { Play, shotSquares } from './play.js?v=11';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=11';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=11';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=11';
+import * as wiki from './wiki.js?v=11';
+import { Online } from './net.js?v=11';
+import { onConn, isConnected } from './cloud.js?v=11';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=11';
+import { caddieReview, routeMap } from './review.js?v=11';
+import * as social from './social.js?v=11';
+import { openReplay } from './replay.js?v=11';
+import * as bingo from './bingo.js?v=11';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
   SCREENS.forEach((s) => $(s) && $(s).classList.toggle('hidden', s !== id));
   document.body.dataset.screen = id;
   window.scrollTo(0, 0);
-  if (id === 'home') renderHome();
+  if (id === 'home') { renderHome(); homeAnim(homeIntroNext ? 'intro' : 'enter'); homeIntroNext = false; }
+}
+
+// ---------- ホームの動き（空撮のカメラ・メニューが順に出る） ----------
+let homeIntroNext = false;
+let homeAnimT = 0;
+[...document.querySelectorAll('#home .menu > *')].forEach((el, i) => el.style.setProperty('--i', i));
+function homeAnim(kind) {
+  const h = $('home');
+  h.classList.remove('intro', 'enter');
+  void h.offsetWidth;
+  h.classList.add(kind);
+  clearTimeout(homeAnimT);
+  homeAnimT = setTimeout(() => h.classList.remove(kind), kind === 'intro' ? 3200 : 1200);
+}
+
+/** タイトル画面（TAP TO START → ボールがカップイン → ホーム）。リンクから来たとき・同じタブで2回目は出さない */
+function titleScreen() {
+  const q = new URLSearchParams(location.search);
+  if (ss.get('wg_titled') || q.has('room') || q.has('course') || ss.get('wg_room')) return false;
+  const el = $('title');
+  el.classList.remove('hidden');
+  el.focus({ preventScroll: true });
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.addEventListener('click', () => {
+    if (el.classList.contains('go')) return;
+    ss.set('wg_titled', '1');
+    sfx.click();
+    el.classList.add('go');
+    setTimeout(() => sfx.ping(), calm ? 0 : 1000);
+    setTimeout(() => {
+      homeIntroNext = true;
+      show('home');
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 600);
+    }, calm ? 0 : 1300);
+  });
+  return true;
 }
 
 export async function countdown(n = 3) {
@@ -788,6 +825,7 @@ function openDex() {
 // ---------- ホーム ----------
 function renderHome() {
   renderDailySub();
+  { const p = dailyPair(); $('sc-topic').textContent = `${p.start} → ${p.goal}`; }
   const sv = ls.json(SAVE, null);
   const el = $('resume');
   if (sv && sv.sess && sv.hole && Date.now() - sv.t < 12 * 3600 * 1000) {
@@ -924,7 +962,8 @@ window.addEventListener('beforeunload', (e) => {
   if (document.body.dataset.screen === 'play') { e.preventDefault(); e.returnValue = ''; }
 });
 
-show('home');
+if (titleScreen()) renderHome();
+else { homeIntroNext = !ss.get('wg_titled') && !new URLSearchParams(location.search).has('room'); show('home'); }
 online = new Online({ openReplay, favBtn, show, countdown, holeIntro, showResult, resultExtras, fillReview, addRecord, shareText, shareResult, endLocal: () => { endGame(); sess = null; bingo.stopBingo(); } });
 window.__wg = { get game() { return game; }, get sess() { return sess; }, online, startSession, bingo: (o) => bingo.playBingo(bingoApp(), o) };
 // ?course=ID でコースを開く

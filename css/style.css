@@ -630,3 +630,52 @@ body[data-fs="2"] .lb { font-size: 15px; }
 .bg-tiny i.free { background: var(--gold); opacity: .6; }
 .res-row .rr-top .bg-tiny { margin-left: 6px; }
 #lb-host .hide-bingo.off { display: none; }
+
+/* ---------- ホーム：コースの空撮（案1） ---------- */
+.scene { position: relative; aspect-ratio: 390 / 250; max-height: 420px; margin: calc(-1 * max(10px, env(safe-area-inset-top))) -14px 0; overflow: hidden; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+.sc-cam { position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: 390 / 260; transform-origin: 64% 48%; }
+.sc-cam svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sc-route { animation: route 1.6s linear infinite; }
+@keyframes route { to { stroke-dashoffset: -18; } }
+.sc-pole { position: absolute; left: 65.1%; top: 30.8%; width: 2px; height: 18.5%; background: var(--ink); }
+.sc-flag { position: absolute; left: calc(65.1% + 2px); top: 31.2%; width: 5.6%; height: 5.4%; background: var(--pin, var(--gold)); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: scflag 1.6s ease-in-out infinite; }
+@keyframes scflag { 50% { transform: skewY(-7deg) scaleX(.9); } }
+.sc-cloud { position: absolute; left: 0; height: 16px; border-radius: 10px; background: var(--ink); opacity: .07; animation: cloud 34s linear infinite; }
+.sc-cloud.c1 { top: 14%; width: 120px; animation-delay: -10s; }
+.sc-cloud.c2 { top: 32%; width: 80px; height: 12px; opacity: .06; animation-duration: 46s; animation-delay: -28s; }
+@keyframes cloud { from { transform: translateX(-140px); } to { transform: translateX(600px); } }
+.sc-tag { position: absolute; left: 14px; top: calc(max(10px, env(safe-area-inset-top)) + 4px); font-family: var(--num); font-size: 11px; letter-spacing: .2em; color: var(--gold); }
+.sc-tag span { font-family: "Noto Sans JP", sans-serif; letter-spacing: .05em; color: var(--ink); }
+.hero:has(.scene) { padding-top: 0; }
+.scene + h1 { position: relative; margin-top: -54px; }
+/* はじめて開いたとき：カメラが下りてきて、ロゴ → メニューの順に出る */
+#home.intro .sc-cam { animation: cam 2.2s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes cam { from { transform: scale(2.2) translateY(30px); } }
+#home.intro .hero h1 { animation: hup .8s 1.4s both; }
+#home.intro .hero .hcp, #home.intro .hero .lead { animation: hup .6s 1.6s both; }
+#home.intro .menu > * { animation: hup .5s both; animation-delay: calc(1.8s + var(--i, 0) * .07s); }
+#home.enter .menu > * { animation: hup .35s both; animation-delay: calc(var(--i, 0) * .04s); }
+@keyframes hup { from { transform: translateY(22px); opacity: 0; } }
+
+/* ---------- タイトル画面（案10） ---------- */
+.title-scr { position: fixed; inset: 0; z-index: 90; border: 0; padding: 0; margin: 0; width: 100%; font: inherit; color: var(--ink); cursor: pointer; background: radial-gradient(120% 60% at 50% 0%, #134330 0%, var(--bg) 60%); display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity .5s; }
+.title-scr.out { opacity: 0; pointer-events: none; }
+.tt-logo { display: flex; flex-direction: column; align-items: center; margin-top: -60px; }
+.tt-crest { position: relative; width: 200px; height: 200px; animation: float 4s ease-in-out infinite; }
+.tt-crest svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tt-flag { position: absolute; left: 57.9%; top: 25.8%; width: 18.8%; height: 13.3%; background: var(--pin, var(--gold)); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 0 50%; animation: scflag 1.8s ease-in-out infinite; }
+.tt-ball { position: absolute; left: 70px; top: 133px; width: 15px; height: 15px; border-radius: 50%; background: var(--ball, #fff); }
+.tt-cup { position: absolute; left: 93px; top: 132px; width: 40px; height: 30px; border-radius: 50%; border: 2px solid var(--gold); opacity: 0; }
+.title-scr.go .tt-ball { animation: roll 1.1s cubic-bezier(.3, .6, .4, 1) both; }
+.title-scr.go .tt-cup { animation: cupin .6s 1s both; }
+@keyframes roll { 82% { transform: translate(37px, 0) rotate(540deg); } 100% { transform: translate(37px, 6px) scale(0); } }
+@keyframes cupin { 0% { transform: scale(.6); opacity: 0; } 40% { opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+.tt-logo .en { font-family: var(--num); font-weight: 700; font-size: 52px; letter-spacing: .12em; line-height: 1; margin-top: 22px; }
+.tt-logo .ja { margin-top: 10px; font-size: 14px; letter-spacing: .6em; padding-left: .6em; color: var(--gold); font-weight: 700; }
+.tt-tap { position: absolute; left: 0; right: 0; bottom: 18%; font-family: var(--num); font-size: 16px; letter-spacing: .4em; animation: blinkT 1.6s ease-in-out infinite; }
+.title-scr.go .tt-tap { animation: none; opacity: 0; transition: opacity .2s; }
+@keyframes blinkT { 50% { opacity: .25; } }
+.tt-credit { position: absolute; left: 8px; right: 8px; font-size: 10.5px !important; bottom: max(24px, env(safe-area-inset-bottom)); font-size: 11px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .scene *, .title-scr, .title-scr *, #home.intro *, #home.enter * { animation: none !important; transition: none !important; }
+}

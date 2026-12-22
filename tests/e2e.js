@@ -8,7 +8,9 @@ const SHOTS = process.env.SHOTS || '';
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
 
-async function setup(ctx) {
+async function setup(ctx, { title = false } = {}) {
+  // タイトル画面はふだんのテストでは飛ばす
+  if (!title) await ctx.addInitScript(() => { try { sessionStorage.setItem('wg_titled', '1'); } catch { /* 無視 */ } });
   await ctx.route(/ja\.wikipedia\.org\/w\/api\.php/, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(handle(r.request().url())) }));
   await ctx.route(/upload\.wikimedia\.org|gstatic\.com/, (r) => r.abort());
 }
@@ -59,6 +61,34 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
     ok((await p.textContent('.res-sub')).includes('5打'), `結果：${await p.textContent('.res-head')}`);
     ok((await p.textContent('.res-head')).includes('ダブルボギー'), 'パー3で5打はダブルボギー');
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/3-result.png`, fullPage: true });
+    ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
+    await ctx.close();
+  }
+  // ---------- タイトル画面 → 空撮ホーム ----------
+  {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await setup(ctx, { title: true });
+    const p = await ctx.newPage();
+    const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    await p.goto(`${BASE}/index.html`);
+    await p.waitForSelector('#title:not(.hidden)');
+    ok(await p.isVisible('.tt-tap'), 'タイトル画面に TAP TO START');
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/0-title.png` });
+    await p.click('#title');
+    await p.waitForSelector('#home.intro', { timeout: 4000 });
+    ok(true, 'タップするとホームが空撮の演出で出る');
+    await p.waitForFunction(() => !document.getElementById('title'), null, { timeout: 4000 });
+    ok((await p.textContent('#sc-topic')).includes('→'), `空撮に今日のホール：${await p.textContent('#sc-topic')}`);
+    await p.waitForTimeout(3300);
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/0-home.png` });
+    ok(!(await p.getAttribute('#home', 'class')).includes('intro'), '演出のあとは intro が外れる');
+    await p.reload();
+    await p.waitForSelector('#home:not(.hidden)');
+    ok(await p.locator('#title:not(.hidden)').count() === 0, '同じタブで開きなおしたらタイトルは出ない');
+    await p.click('[data-go="howto"]');
+    await p.click('#howto .btn.icon');
+    await p.waitForSelector('#home.enter');
+    ok(true, 'ホームにもどるとメニューが順に出る');
     ok(errs.length === 0, `エラーなし ${errs.join(' / ')}`);
     await ctx.close();
   }

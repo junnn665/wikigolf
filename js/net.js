@@ -10,17 +10,17 @@
 //    ev/<id>: { from, name, s, t }   … スタンプ（s は決まったスタンプか、自由に入れた言葉 30文字まで）
 //    players/<pid>/card/r<round>: { s:打数, d:カップインしたか, p:パー, pt:査定ポイント }   … ラウンドの途中経過
 //  フレンド：rooms/wgolf-presence/<pid> = { name, on, t }、招待：rooms/wgolf-invites/<相手pid>/<自分pid> = { name, code, t }
-import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=10';
-import { Play } from './play.js?v=10';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=10';
-import { LEVELS, GENRES } from './topics.js?v=10';
-import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=10';
-import * as wiki from './wiki.js?v=10';
-import * as social from './social.js?v=10';
-import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=10';
-import * as bingo from './bingo.js?v=10';
-import { dailyKey } from './topics.js?v=10';
-import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=10';
+import { $, esc, ls, ss, PID, myName, saveName, toast, sfx, openModal, sleep, fmtTime } from './util.js?v=11';
+import { Play } from './play.js?v=11';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=11';
+import { LEVELS, GENRES } from './topics.js?v=11';
+import { prepareHole, scoreName, toPar, handicap, fmtHcp, rating } from './golf.js?v=11';
+import * as wiki from './wiki.js?v=11';
+import * as social from './social.js?v=11';
+import { Com, COM_LEVELS, COM_ORDER } from './com.js?v=11';
+import * as bingo from './bingo.js?v=11';
+import { dailyKey } from './topics.js?v=11';
+import { NET, ensureNet, netError, isConnected, onConn } from './cloud.js?v=11';
 
 const KEY = (c) => `rooms/wgolf-${c}`;
 const ROOM_TTL = 24 * 60 * 60 * 1000;

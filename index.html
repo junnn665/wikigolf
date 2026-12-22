@@ -15,24 +15,50 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body>
   <div id="app">
 
-    <!-- ホーム -->
-    <section class="screen" id="home">
-      <div class="hero">
-        <div class="crest">
-          <svg viewBox="0 0 120 120" width="112" height="112" aria-hidden="true">
+    <!-- タイトル画面 -->
+    <button class="title-scr hidden" id="title" aria-label="タップしてはじめる">
+      <span class="tt-logo">
+        <span class="tt-crest">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle cx="60" cy="60" r="56" fill="none" stroke="#d8b34a" stroke-width="2"/>
             <circle cx="60" cy="60" r="49" fill="none" stroke="#d8b34a" stroke-width="1" opacity=".5"/>
             <ellipse cx="60" cy="88" rx="32" ry="8" fill="#1f5c3e"/>
             <ellipse cx="68" cy="88" rx="7" ry="2.4" fill="#06160f"/>
             <rect x="66.5" y="30" width="3" height="58" rx="1.5" fill="#f3efe2"/>
-            <path class="crest-flag" d="M69.5 31 L92 39 L69.5 47 Z" fill="#d8b34a"/>
-            <circle class="crest-ball" cx="46" cy="84" r="4.5" fill="#fff"/>
           </svg>
+          <i class="tt-flag"></i><i class="tt-ball"></i><i class="tt-cup"></i>
+        </span>
+        <span class="en">WIKI GOLF</span><span class="ja">ウィキゴルフ</span>
+      </span>
+      <span class="tt-tap">TAP TO START</span>
+      <span class="tt-credit">記事はウィキペディア日本語版（CC BY-SA 4.0）から読みこんでいます</span>
+    </button>
+
+    <!-- ホーム -->
+    <section class="screen" id="home">
+      <div class="hero">
+        <div class="scene" aria-hidden="true">
+          <div class="sc-cam">
+            <svg viewBox="0 0 390 260" preserveAspectRatio="xMidYMid slice">
+              <path d="M-20 190 C60 110 150 160 220 100 S360 60 420 90" fill="none" stroke="#24513c"/>
+              <path d="M-20 220 C70 150 160 190 230 135 S360 100 420 130" fill="none" stroke="#24513c"/>
+              <path d="M-20 250 C80 190 170 220 240 170 S360 140 420 170" fill="none" stroke="#24513c"/>
+              <path d="M120 270 C150 200 190 170 240 140" fill="none" stroke="#1f5c3e" stroke-width="46" stroke-linecap="round"/>
+              <ellipse cx="250" cy="125" rx="54" ry="24" fill="#2a7350"/>
+              <ellipse cx="170" cy="190" rx="22" ry="9" fill="#d9c58a" opacity=".55"/>
+              <ellipse cx="310" cy="190" rx="30" ry="12" fill="#2f6f8f" opacity=".7"/>
+              <path class="sc-route" d="M120 270 C150 200 190 170 248 128" fill="none" stroke="#d8b34a" stroke-width="1.5" stroke-dasharray="4 5"/>
+              <ellipse cx="256" cy="128" rx="5" ry="2" fill="#06160f"/>
+            </svg>
+            <i class="sc-pole"></i><i class="sc-flag"></i>
+            <i class="sc-cloud c1"></i><i class="sc-cloud c2"></i>
+          </div>
+          <div class="sc-tag">TODAY'S HOLE ・ <span id="sc-topic"></span></div>
         </div>
         <h1><span class="en">WIKI GOLF</span><span class="ja">ウィキゴルフ</span></h1>
         <p class="hcp" id="home-hcp"></p>
@@ -309,6 +335,6 @@
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=10"></script>
+  <script type="module" src="js/main.js?v=11"></script>
 </body>
 </html>
