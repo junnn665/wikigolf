@@ -8,9 +8,11 @@ const SHOTS = process.env.SHOTS || '';
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? '✓' : '✗'} ${m}`); if (!c) fails++; };
 
-async function setup(ctx, { title = false } = {}) {
+async function setup(ctx, { title = false, bonus = false } = {}) {
   // タイトル画面はふだんのテストでは飛ばす
   if (!title) await ctx.addInitScript(() => { try { sessionStorage.setItem('wg_titled', '1'); } catch { /* 無視 */ } });
+  // ログインボーナスもふだんは出さない
+  if (!bonus) await ctx.addInitScript(() => { try { localStorage.setItem('wg_nobonus', '1'); } catch { /* 無視 */ } });
   await ctx.route(/ja\.wikipedia\.org\/w\/api\.php/, (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(handle(r.request().url())) }));
   await ctx.route(/upload\.wikimedia\.org|gstatic\.com/, (r) => r.abort());
 }
@@ -19,6 +21,35 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
 
 (async () => {
   const b = await chromium.launch();
+  // ---------- ログインボーナス ----------
+  {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    await setup(ctx, { bonus: true });
+    const p = await ctx.newPage();
+    // きのうまで3日つづけて来ていたことにする
+    await p.addInitScript(() => {
+      if (sessionStorage.getItem('lbt')) return;
+      sessionStorage.setItem('lbt', '1');
+      const d = new Date(); d.setDate(d.getDate() - 1);
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      localStorage.setItem('wg_login', JSON.stringify({ last: k, streak: 3, total: 6, best: 3 }));
+      localStorage.setItem('wg_xp', '0');
+    });
+    await p.goto(BASE + '/index.html');
+    await p.waitForSelector('.lbonus', { timeout: 5000 });
+    const t = await p.textContent('.lbonus');
+    ok(t.includes('連続4日目') && t.includes('通算7日'), 'その日はじめて開くとログインボーナスが出る（連続4日目・通算7日）');
+    ok(t.includes('+35 XP'), '4日目は +35 XP');
+    ok(t.includes('さくら'), '通算7日でボール「さくら」が手に入る');
+    ok((await p.locator('.lb7.got').count()) === 4, 'スタンプが4つ押されている');
+    await click(p, '#lb-ok');
+    ok((await p.evaluate(() => +localStorage.getItem('wg_xp'))) === 35, '経験値が入る');
+    await p.reload();
+    await p.waitForTimeout(1500);
+    ok((await p.locator('.lbonus').count()) === 0, '同じ日は2回出ない');
+    await ctx.close();
+  }
+
   // ---------- ひとりで練習（自分で決めたお題） ----------
   {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });

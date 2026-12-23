@@ -1,27 +1,60 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=17';
-import { Play, shotSquares } from './play.js?v=17';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=17';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=17';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=17';
-import * as wiki from './wiki.js?v=17';
-import { Online } from './net.js?v=17';
-import { onConn, isConnected } from './cloud.js?v=17';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=17';
-import { caddieReview, routeMap } from './review.js?v=17';
-import * as social from './social.js?v=17';
-import { openReplay } from './replay.js?v=17';
-import * as bingo from './bingo.js?v=17';
-import { apply as applyHD, mood as sceneMood } from './scenehd.js?v=17';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=19';
+import { Play, shotSquares } from './play.js?v=19';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=19';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=19';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=19';
+import * as wiki from './wiki.js?v=19';
+import { Online } from './net.js?v=19';
+import { onConn, isConnected } from './cloud.js?v=19';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=19';
+import { caddieReview, routeMap } from './review.js?v=19';
+import * as social from './social.js?v=19';
+import { openReplay } from './replay.js?v=19';
+import * as bingo from './bingo.js?v=19';
+import { apply as applyHD, mood as sceneMood } from './scenehd.js?v=19';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
   SCREENS.forEach((s) => $(s) && $(s).classList.toggle('hidden', s !== id));
   document.body.dataset.screen = id;
   window.scrollTo(0, 0);
-  if (id === 'home') { renderHome(); homeAnim(homeIntroNext ? 'a-intro' : 'a-enter'); homeIntroNext = false; }
+  if (id === 'home') { renderHome(); bonusSoon(homeIntroNext ? 2700 : 700); homeAnim(homeIntroNext ? 'a-intro' : 'a-enter'); homeIntroNext = false; }
   else screenAnim($(id), id === 'result' ? 'a-reveal' : 'a-enter');
 }
+// ---------- ログインボーナス ----------
+let bonusT = 0;
+function bonusSoon(ms) {
+  clearTimeout(bonusT);
+  if (ls.get('wg_nobonus') === '1') return; // テスト用
+  bonusT = setTimeout(() => {
+    if (document.body.dataset.screen !== 'home' || document.querySelector('.modal-wrap')) return;
+    const r = social.claimLogin();
+    if (r) loginBonus(r);
+  }, ms);
+}
+const LOOK_KIND = { ball: 'ボール', pin: 'ピン', mark: 'マーク' };
+function loginBonus(r) {
+  const cells = social.LOGIN_XP.map((xp, i) => {
+    const d = i + 1;
+    const cls = d < r.day ? 'got' : d === r.day ? 'got now' : '';
+    return `<div class="lb7 ${cls} ${d === 7 ? 'big' : ''}" style="--i:${i}"><small>${d}日目</small><b>+${xp}</b><i>XP</i>${d <= r.day ? '<span class="lb-st">✓</span>' : ''}</div>`;
+  }).join('');
+  const nx = social.nextLoginLook(r.total);
+  const got = r.got.map((it) => `<p class="lb-got">着せかえ：${LOOK_KIND[it.kind] || ''}「${esc(it.name)}」をゲット！</p>`).join('');
+  const m = openModal(`<div class="lbonus">
+    <div class="lb-en">LOGIN BONUS</div>
+    <h2>ログインボーナス<small>${r.broke ? '連続がとぎれたので1日目から。' : ''}連続${r.streak}日目・通算${r.total}日</small></h2>
+    <div class="lb-card">${cells}</div>
+    <p class="lb-xp">今日のごほうび <b>+${r.xp} XP</b></p>
+    ${got}
+    ${nx ? `<p class="muted lb-next">あと${nx.need.login - r.total}日で${LOOK_KIND[nx.kind] || ''}「${esc(nx.name)}」</p>` : ''}
+    <button class="btn primary" id="lb-ok">受けとる</button>
+  </div>`, { onClose: () => renderHome() });
+  setTimeout(() => sfx.ping(), 450);
+  m.el.querySelector('#lb-ok').onclick = () => { m.close(); toast(`+${r.xp} XP${r.day === 7 ? '　1週間ありがとう！' : ''}`); };
+}
+
 /** 画面に入ったときの動き（中身が少し下から順に出る／結果は中継風に出る） */
 const animT = {};
 function screenAnim(el, kind) {
@@ -1032,7 +1065,7 @@ function setMood(pair) {
   if (kind !== 'plain' && kind !== '3d' && !q.get('scenePhoto')) { applyHD(sc.querySelector('svg')); return; }
   if (kind === 'plain') return;
   if (kind === '3d') {
-    import('./scene3d.js?v=17').then((m) => {
+    import('./scene3d.js?v=19').then((m) => {
       sc.classList.add('three');
       const box = document.createElement('div');
       box.className = 'sc-3dbox';

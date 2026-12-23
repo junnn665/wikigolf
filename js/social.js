@@ -1,7 +1,7 @@
 // ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
-import { ls, PID, myName, esc, toast, sfx } from './util.js?v=17';
-import { NET, ensureNet, hashKey, top } from './cloud.js?v=17';
-import { dailyKey } from './topics.js?v=17';
+import { ls, PID, myName, esc, toast, sfx } from './util.js?v=19';
+import { NET, ensureNet, hashKey, top } from './cloud.js?v=19';
+import { dailyKey } from './topics.js?v=19';
 
 const GHOSTS = 'rooms/wgolf-ghosts';
 const DAILY = 'rooms/wgolf-daily';
@@ -340,6 +340,7 @@ export const LOOKS = {
     { id: 'green', name: 'みどり', css: 'radial-gradient(circle at 35% 35%, #e1ffe9, #4fc27a 55%, #1b6b3a)', need: { badge: 'champion' } },
     { id: 'pink', name: 'ピンク', css: 'radial-gradient(circle at 35% 35%, #ffe3f1, #f07ab3 55%, #a1306a)', need: { badge: 'ace' } },
     { id: 'black', name: 'くろ', css: 'radial-gradient(circle at 35% 35%, #8a8a8a, #2a2a2a 55%, #000)', need: { lv: 20 } },
+    { id: 'sakura', name: 'さくら', css: 'radial-gradient(circle at 35% 35%, #fff, #f8d3df 55%, #c47a92)', need: { login: 7 } },
     { id: 'rainbow', name: 'にじ', css: 'conic-gradient(#ff5e5e, #ffb13b, #ffe94d, #5fd36b, #4fb3ff, #a675ff, #ff5e5e)', need: { lv: 30 } },
   ],
   pin: [
@@ -349,6 +350,7 @@ export const LOOKS = {
     { id: 'white', name: 'しろ', color: '#f3efe2', need: { lv: 15 } },
     { id: 'purple', name: 'むらさき', color: '#a675ff', need: { badge: 'comoni' } },
     { id: 'pink', name: 'ピンク', color: '#f07ab3', need: { badge: 'bingo' } },
+    { id: 'orange', name: 'だいだい', color: '#f08a3c', need: { login: 14 } },
   ],
   mark: [
     { id: '', name: 'なし' },
@@ -364,6 +366,7 @@ export const LOOKS = {
     { id: '🔥', name: 'ほのお', need: { lv: 15 } },
     { id: '🌈', name: 'にじ', need: { lv: 25 } },
     { id: '💎', name: 'ダイヤ', need: { lv: 40 } },
+    { id: '🗓️', name: 'かいきん', need: { login: 30 } },
   ],
 };
 export function lookUnlocked(item) {
@@ -371,12 +374,14 @@ export function lookUnlocked(item) {
   if (!n) return true;
   if (n.lv) return level().lv >= n.lv;
   if (n.badge) return !!badges()[n.badge];
+  if (n.login) return loginState().total >= n.login;
   return false;
 }
 export function needText(item) {
   const n = item.need;
   if (!n) return '';
   if (n.lv) return `Lv${n.lv}で手に入る`;
+  if (n.login) return `ログイン通算${n.login}日で手に入る`;
   const b = BADGES.find(([k]) => k === n.badge);
   return b ? `バッジ「${b[1]}」で手に入る` : '';
 }
@@ -394,4 +399,37 @@ export function applyLook() {
   const L = look();
   document.body.style.setProperty('--ball', L.ball.css);
   document.body.style.setProperty('--pin', L.pin.color);
+}
+
+// ---------------- ログインボーナス ----------------
+// その日はじめて開くと、7日でひと回りのスタンプカードに1つ押して経験値をもらえる。続けて来ると日が進み、1日あいたら1日目から
+export const LOGIN_XP = [20, 25, 30, 35, 40, 50, 100];
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function loginState() {
+  const v = ls.json('wg_login', {});
+  return { last: v.last || '', streak: +v.streak || 0, total: +v.total || 0, best: +v.best || 0 };
+}
+/** 今日の分を受け取る。もう受け取っていたら null */
+export function claimLogin(now = new Date()) {
+  const s = loginState();
+  const today = dayKey(now);
+  if (s.last === today) return null;
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const streak = s.last === dayKey(y) ? s.streak + 1 : 1;
+  const total = s.total + 1;
+  const next = { last: today, streak, total, best: Math.max(s.best, streak) };
+  ls.setJson('wg_login', next);
+  const day = ((streak - 1) % 7) + 1;
+  const xp = LOGIN_XP[day - 1];
+  addXp(xp);
+  // 今日で手に入った着せかえ
+  const got = [];
+  for (const k of Object.keys(LOOKS)) for (const it of LOOKS[k]) if (it.need && it.need.login === total) got.push({ ...it, kind: k });
+  return { ...next, day, xp, got, broke: s.streak > 1 && streak === 1 };
+}
+/** 次にログインで手に入る着せかえ */
+export function nextLoginLook(total = loginState().total) {
+  let best = null;
+  for (const k of Object.keys(LOOKS)) for (const it of LOOKS[k]) if (it.need && it.need.login > total && (!best || it.need.login < best.need.login)) best = { ...it, kind: k };
+  return best;
 }
