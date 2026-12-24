@@ -36,17 +36,33 @@ const linkT = (t) => `#article a.wg-a[data-t="${t}"]`;
       localStorage.setItem('wg_xp', '0');
     });
     await p.goto(BASE + '/index.html');
-    await p.waitForSelector('.lbonus', { timeout: 5000 });
-    const t = await p.textContent('.lbonus');
-    ok(t.includes('連続4日目') && t.includes('通算7日'), 'その日はじめて開くとログインボーナスが出る（連続4日目・通算7日）');
-    ok(t.includes('+35 XP'), '4日目は +35 XP');
+    await p.waitForSelector('.lbx', { timeout: 5000 });
+    const t = await p.textContent('.lbx');
+    ok(t.includes('連続 4 日目') && t.includes('通算7日'), 'その日はじめて開くとログインボーナスが出る（連続4日目・通算7日）');
+    ok(t.includes('+35 XP'), '4日目のスタンプは +35 XP');
     ok(t.includes('さくら'), '通算7日でボール「さくら」が手に入る');
     ok((await p.locator('.lb7.got').count()) === 4, 'スタンプが4つ押されている');
-    await click(p, '#lb-ok');
-    ok((await p.evaluate(() => +localStorage.getItem('wg_xp'))) === 35, '経験値が入る');
+    ok((await p.evaluate(() => +localStorage.getItem('wg_xp'))) === 35, 'スタンプの経験値が入る');
+    // くじを引かずに開きなおしても、くじだけもう一度出る（スタンプは二重にならない）
+    await p.reload();
+    await p.waitForSelector('.lbx .cup', { timeout: 5000 });
+    ok((await p.evaluate(() => +localStorage.getItem('wg_xp'))) === 35, '開きなおしてもスタンプは二重にならない');
+    const prizes = await p.evaluate(() => JSON.parse(localStorage.getItem('wg_login')).lot.prizes);
+    ok(prizes.length === 3, 'くじの中身が3つ決まっている');
+    await click(p, '.lbx .cup');
+    await p.waitForSelector('.lot-res.show', { timeout: 4000 });
+    const pz = prizes[0];
+    const after = await p.evaluate(() => ({ xp: +localStorage.getItem('wg_xp'), x2: +(localStorage.getItem('wg_xp2') || 0), looks: JSON.parse(localStorage.getItem('wg_lotlooks') || '[]') }));
+    ok(pz.type === 'xp' ? after.xp === 35 + pz.n : pz.type === 'x2' ? after.x2 === pz.n : after.looks.includes(pz.key), `くじの景品が入る（${pz.type}）`);
+    ok((await p.locator('.cup.open').count()) === 3, 'ほかのカップの中身も見える');
+    await click(p, '.lbx-ok');
     await p.reload();
     await p.waitForTimeout(1500);
-    ok((await p.locator('.lbonus').count()) === 0, '同じ日は2回出ない');
+    ok((await p.locator('.lbx').count()) === 0, '同じ日は2回出ない');
+    // 査定ポイント：たくさん打つと、速くても点が伸びない
+    const pt = await p.evaluate(async () => { const g = await import('./js/golf.js'); return [g.rating(13, 2, 180000).pts, g.rating(5, 2, 150000).pts, g.rating(2, 2, 30000).pts, g.rating(13, 2, 20000).pts]; });
+    ok(pt[0] === 0 && pt[3] === 0, `13打（パー2）は速くても0pt（${pt[0]}・${pt[3]}）`);
+    ok(pt[1] === 25 && pt[2] === 147, `5打2分半は25pt・パー30秒は147pt（${pt[1]}・${pt[2]}）`);
     await ctx.close();
   }
 

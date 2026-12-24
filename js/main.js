@@ -1,18 +1,18 @@
 // 起動・画面の切りかえ・ひとり／COM対戦・ラウンド・今日のホール・コース・図鑑・きろく
-import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=19';
-import { Play, shotSquares } from './play.js?v=19';
-import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=19';
-import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=19';
-import { dailyPair, dailyKey, GENRES } from './topics.js?v=19';
-import * as wiki from './wiki.js?v=19';
-import { Online } from './net.js?v=19';
-import { onConn, isConnected } from './cloud.js?v=19';
-import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=19';
-import { caddieReview, routeMap } from './review.js?v=19';
-import * as social from './social.js?v=19';
-import { openReplay } from './replay.js?v=19';
-import * as bingo from './bingo.js?v=19';
-import { apply as applyHD, mood as sceneMood } from './scenehd.js?v=19';
+import { $, esc, ls, ss, sleep, toast, sfx, openModal, fmtTime, toggleSound, isSoundOn, PID, myName } from './util.js?v=20';
+import { Play, shotSquares } from './play.js?v=20';
+import { Com, COM_LEVELS, COM_ORDER, COM_STYLES, COM_STYLE_ORDER, MAX_COMS, comName } from './com.js?v=20';
+import { renderPicker, newTopic, nextTopic, finalize } from './picker.js?v=20';
+import { dailyPair, dailyKey, GENRES } from './topics.js?v=20';
+import * as wiki from './wiki.js?v=20';
+import { Online } from './net.js?v=20';
+import { onConn, isConnected } from './cloud.js?v=20';
+import { prepareHole, deepShortest, toPar, scoreName, handicap, fmtHcp, rating, gradeName } from './golf.js?v=20';
+import { caddieReview, routeMap } from './review.js?v=20';
+import * as social from './social.js?v=20';
+import { openReplay } from './replay.js?v=20';
+import * as bingo from './bingo.js?v=20';
+import { apply as applyHD, mood as sceneMood } from './scenehd.js?v=20';
 
 const SCREENS = ['home', 'setup', 'play', 'result', 'records', 'howto', 'online', 'lobby', 'daily', 'courses', 'dex', 'spectate', 'bingo'];
 export function show(id) {
@@ -28,31 +28,76 @@ function bonusSoon(ms) {
   clearTimeout(bonusT);
   if (ls.get('wg_nobonus') === '1') return; // テスト用
   bonusT = setTimeout(() => {
-    if (document.body.dataset.screen !== 'home' || document.querySelector('.modal-wrap')) return;
-    const r = social.claimLogin();
+    if (document.body.dataset.screen !== 'home' || document.querySelector('.modal-wrap, .lbx')) return;
+    const r = social.claimLogin() || social.pendingLot();
     if (r) loginBonus(r);
   }, ms);
 }
 const LOOK_KIND = { ball: 'ボール', pin: 'ピン', mark: 'マーク' };
+const RANK_JA = { N: 'ノーマル', R: 'レア', SR: 'スーパーレア' };
+/** ログインボーナス：スタンプカード → 今日のくじ（カップを1つえらぶ） */
 function loginBonus(r) {
   const cells = social.LOGIN_XP.map((xp, i) => {
     const d = i + 1;
-    const cls = d < r.day ? 'got' : d === r.day ? 'got now' : '';
-    return `<div class="lb7 ${cls} ${d === 7 ? 'big' : ''}" style="--i:${i}"><small>${d}日目</small><b>+${xp}</b><i>XP</i>${d <= r.day ? '<span class="lb-st">✓</span>' : ''}</div>`;
+    const cls = d < r.day ? 'got' : d === r.day ? `got${r.again ? '' : ' now'}` : '';
+    return `<div class="lb7 ${cls} ${d === 7 ? 'big' : ''}" style="--i:${i}"><small>${d}日目</small><b>+${xp}</b><i>${d === 7 ? 'XP・くじはレア以上' : 'XP'}</i>${d <= r.day ? '<span class="lb-st">✓</span>' : ''}</div>`;
   }).join('');
   const nx = social.nextLoginLook(r.total);
   const got = r.got.map((it) => `<p class="lb-got">着せかえ：${LOOK_KIND[it.kind] || ''}「${esc(it.name)}」をゲット！</p>`).join('');
-  const m = openModal(`<div class="lbonus">
+  const el = document.createElement('div');
+  el.className = 'lbx';
+  el.innerHTML = `<div class="lbx-rays"></div><div class="lbx-in">
     <div class="lb-en">LOGIN BONUS</div>
-    <h2>ログインボーナス<small>${r.broke ? '連続がとぎれたので1日目から。' : ''}連続${r.streak}日目・通算${r.total}日</small></h2>
+    <h2 class="lbx-h">連続 <b>${r.streak}</b> 日目</h2>
+    <p class="lbx-sub">${r.broke ? '連続がとぎれたので1日目から・' : ''}通算${r.total}日${nx ? `・あと${nx.need.login - r.total}日で${LOOK_KIND[nx.kind] || ''}「${esc(nx.name)}」` : ''}</p>
     <div class="lb-card">${cells}</div>
-    <p class="lb-xp">今日のごほうび <b>+${r.xp} XP</b></p>
-    ${got}
-    ${nx ? `<p class="muted lb-next">あと${nx.need.login - r.total}日で${LOOK_KIND[nx.kind] || ''}「${esc(nx.name)}」</p>` : ''}
-    <button class="btn primary" id="lb-ok">受けとる</button>
-  </div>`, { onClose: () => renderHome() });
-  setTimeout(() => sfx.ping(), 450);
-  m.el.querySelector('#lb-ok').onclick = () => { m.close(); toast(`+${r.xp} XP${r.day === 7 ? '　1週間ありがとう！' : ''}`); };
+    ${r.again ? '' : `<p class="lb-xp">スタンプ <b>+${r.xp} XP</b></p>`}${got}
+    <div class="lot">
+      <p class="lot-h">${r.day === 7 ? '7日目の特別くじ（レア以上）' : '今日のくじ'}　<span>カップを1つえらんでね</span></p>
+      <div class="cups">${[0, 1, 2].map((i) => `<button class="cup" data-i="${i}" aria-label="${i + 1}番目のカップ"><i class="flag"></i><i class="hole"></i><span class="pz"></span></button>`).join('')}</div>
+    </div>
+    <div class="lot-res"></div>
+    <button class="btn primary lbx-ok hidden">受けとる</button>
+  </div>`;
+  document.body.appendChild(el);
+  setTimeout(() => sfx.ping(), 500);
+  const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); renderHome(); };
+  el.querySelectorAll('.cup').forEach((b) => b.addEventListener('click', () => {
+    if (el.classList.contains('picked')) return;
+    el.classList.add('picked');
+    const i = +b.dataset.i;
+    const p = social.pickLot(i);
+    if (!p) { close(); return; }
+    b.classList.add('chosen');
+    const ball = document.createElement('i');
+    ball.className = 'lbx-ball';
+    b.appendChild(ball);
+    sfx.ping();
+    setTimeout(() => {
+      const all = (social.loginPrizes() || []);
+      el.querySelectorAll('.cup').forEach((c, k) => {
+        const q = all[k] || p;
+        c.classList.add('open', `r-${q.rank}`);
+        c.querySelector('.pz').innerHTML = `<em>${q.rank}</em>${esc(social.prizeText(q))}`;
+      });
+      const res = el.querySelector('.lot-res');
+      res.className = `lot-res show r-${p.rank}`;
+      res.innerHTML = `<div class="rk">${RANK_JA[p.rank]}</div><div class="pz-big">${esc(social.prizeText(p))}</div><small>${p.type === 'x2' ? '次にホールを回ったとき、経験値が2倍に（1枚で1ホール）' : p.type === 'look' ? 'ログインくじでしか手に入らない着せかえ。ホームの「着せかえ」から使えます' : 'ほかのカップの中身も見えるよ'}</small>`;
+      if (p.rank !== 'N') { sfx.goal(); confetti(el, p.rank === 'SR' ? 70 : 36); }
+      el.querySelector('.lbx-ok').classList.remove('hidden');
+    }, 900);
+  }));
+  el.querySelector('.lbx-ok').onclick = close;
+}
+function confetti(host, n) {
+  const cols = ['#d8b34a', '#f3efe2', '#5fe0c0', '#f07ab3', '#4fa3e8', '#ffd84a'];
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i');
+    c.className = 'cf';
+    c.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};--d:${1.6 + Math.random() * 1.6}s;--dl:${Math.random() * 0.4}s;--x:${(Math.random() - 0.5) * 120}px;--r:${Math.random() * 720}deg`;
+    host.appendChild(c);
+    setTimeout(() => c.remove(), 3800);
+  }
 }
 
 /** 画面に入ったときの動き（中身が少し下から順に出る／結果は中継風に出る） */
@@ -142,7 +187,9 @@ export function addRecord(r) {
   ls.setJson('wg_records', list.slice(0, 200));
   // 経験値（#18）
   const rt = r.done ? rating(r.strokes, r.par, r.ms, true, r.cl) : null;
-  social.addXp(social.holeXp({ done: r.done, pts: rt ? rt.pts : 0, res: r.res }));
+  let x = social.holeXp({ done: r.done, pts: rt ? rt.pts : 0, res: r.res });
+  if (social.useXp2()) { x *= 2; setTimeout(() => toast(`経験値2倍チケットを使いました（+${x} XP）`, 2600), 2400); }
+  social.addXp(x);
 }
 // レベルの仕組みができる前の記録からも経験値を計算しておく
 if (!social.hasXp()) {
@@ -201,7 +248,7 @@ export function showResult({ title, en = '', cls = '', sub = '', topic, par = nu
         <b class="sc ${r.done ? '' : 'no'}">${r.done ? `${r.strokes}<small>打</small>` : r.timeUp ? '時間切れ' : r.away ? '一時退出' : 'ギブアップ'}</b>
         <span class="tp ${d.startsWith('−') ? 'under' : ''}">${d}</span>
         ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null; return `<span class="ptb ${ptsRule ? 'main' : ''}">${rt ? `${rt.pts}<small>pt</small>` : '–'}</span>`; })()}</div>
-      ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null; return rt ? `<div class="rr-pts"><span class="g g-${rt.grade}">${rt.grade}</span>査定 <b>${rt.pts}</b>pt<small>打数 ${rt.base} ＋ タイム ${rt.bonus}${rt.pen ? ` − クラブ ${rt.pen}` : ''}（1打 ${rt.spd.toFixed(1)}秒・${gradeName(rt.grade)}）</small></div>` : ''; })()}
+      ${(() => { const rt = r.done ? rating(r.strokes, par, r.ms, true, r.clubs) : null; return rt ? `<div class="rr-pts"><span class="g g-${rt.grade}">${rt.grade}</span>査定 <b>${rt.pts}</b>pt<small>打数 ${rt.base} ＋ タイム ${rt.bonus}${rt.pen ? ` − クラブ ${rt.pen}` : ''}（ペース ${rt.spd.toFixed(1)}秒・${gradeName(rt.grade)}）</small></div>` : ''; })()}
       ${r.net != null ? `<div class="rr-net">ハンデ ${fmtHcp(r.hcp)} ・ ネット ${r.net > 0 ? '+' : ''}${r.net.toFixed(1)}</div>` : ''}
       <details ${r.me || rows.length <= 2 ? 'open' : ''}><summary>ショットの記録${r.ms != null && r.done ? ` ・ ${fmtTime(r.ms)}` : ''}</summary>
         <ol class="route">${(r.path || []).map((t) => `<li><a href="${esc(wiki.wikiUrl(t))}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ol></details>
@@ -882,7 +929,7 @@ function renderHome() {
   const hc = handicap();
   const L = social.level();
   $('home-hcp').innerHTML = `<span class="lvl">Lv${L.lv} ${esc(L.title)}</span>${hc == null ? '' : ` ・ HANDICAP ${fmtHcp(hc)}`}
-    <span class="xpbar" title="次のレベルまで ${L.next - L.xp}"><i style="width:${Math.round((L.xp / L.next) * 100)}%"></i></span>`;
+    <span class="xpbar" title="次のレベルまで ${L.next - L.xp}"><i style="width:${Math.round((L.xp / L.next) * 100)}%"></i></span>${social.xp2Left() ? `<span class="x2chip">経験値2倍 ×${social.xp2Left()}</span>` : ''}`;
 }
 $('resume').addEventListener('click', () => {
   sfx.click();
@@ -1065,7 +1112,7 @@ function setMood(pair) {
   if (kind !== 'plain' && kind !== '3d' && !q.get('scenePhoto')) { applyHD(sc.querySelector('svg')); return; }
   if (kind === 'plain') return;
   if (kind === '3d') {
-    import('./scene3d.js?v=19').then((m) => {
+    import('./scene3d.js?v=20').then((m) => {
       sc.classList.add('three');
       const box = document.createElement('div');
       box.className = 'sc-3dbox';

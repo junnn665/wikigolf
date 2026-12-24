@@ -1,7 +1,7 @@
 // ゴースト（#11）・今日のホールの全国ランキング（#12）・みんなの地図（#18）・コース作り（#19）・バッジと図鑑（#20）
-import { ls, PID, myName, esc, toast, sfx } from './util.js?v=19';
-import { NET, ensureNet, hashKey, top } from './cloud.js?v=19';
-import { dailyKey } from './topics.js?v=19';
+import { ls, PID, myName, esc, toast, sfx } from './util.js?v=20';
+import { NET, ensureNet, hashKey, top } from './cloud.js?v=20';
+import { dailyKey } from './topics.js?v=20';
 
 const GHOSTS = 'rooms/wgolf-ghosts';
 const DAILY = 'rooms/wgolf-daily';
@@ -341,6 +341,7 @@ export const LOOKS = {
     { id: 'pink', name: 'ピンク', css: 'radial-gradient(circle at 35% 35%, #ffe3f1, #f07ab3 55%, #a1306a)', need: { badge: 'ace' } },
     { id: 'black', name: 'くろ', css: 'radial-gradient(circle at 35% 35%, #8a8a8a, #2a2a2a 55%, #000)', need: { lv: 20 } },
     { id: 'sakura', name: 'さくら', css: 'radial-gradient(circle at 35% 35%, #fff, #f8d3df 55%, #c47a92)', need: { login: 7 } },
+    { id: 'star', name: 'ほし', css: 'radial-gradient(circle at 35% 35%, #fffbe0, #ffd84a 45%, #ff8a2a)', need: { lot: 'ball:star' } },
     { id: 'rainbow', name: 'にじ', css: 'conic-gradient(#ff5e5e, #ffb13b, #ffe94d, #5fd36b, #4fb3ff, #a675ff, #ff5e5e)', need: { lv: 30 } },
   ],
   pin: [
@@ -351,6 +352,7 @@ export const LOOKS = {
     { id: 'purple', name: 'むらさき', color: '#a675ff', need: { badge: 'comoni' } },
     { id: 'pink', name: 'ピンク', color: '#f07ab3', need: { badge: 'bingo' } },
     { id: 'orange', name: 'だいだい', color: '#f08a3c', need: { login: 14 } },
+    { id: 'mint', name: 'ミント', color: '#5fe0c0', need: { lot: 'pin:mint' } },
   ],
   mark: [
     { id: '', name: 'なし' },
@@ -367,6 +369,8 @@ export const LOOKS = {
     { id: '🌈', name: 'にじ', need: { lv: 25 } },
     { id: '💎', name: 'ダイヤ', need: { lv: 40 } },
     { id: '🗓️', name: 'かいきん', need: { login: 30 } },
+    { id: '🍀', name: 'よつば', need: { lot: 'mark:🍀' } },
+    { id: '🎁', name: 'プレゼント', need: { lot: 'mark:🎁' } },
   ],
 };
 export function lookUnlocked(item) {
@@ -375,6 +379,7 @@ export function lookUnlocked(item) {
   if (n.lv) return level().lv >= n.lv;
   if (n.badge) return !!badges()[n.badge];
   if (n.login) return loginState().total >= n.login;
+  if (n.lot) return lotLooks().includes(n.lot);
   return false;
 }
 export function needText(item) {
@@ -382,6 +387,7 @@ export function needText(item) {
   if (!n) return '';
   if (n.lv) return `Lv${n.lv}で手に入る`;
   if (n.login) return `ログイン通算${n.login}日で手に入る`;
+  if (n.lot) return 'ログインくじで手に入る';
   const b = BADGES.find(([k]) => k === n.badge);
   return b ? `バッジ「${b[1]}」で手に入る` : '';
 }
@@ -409,7 +415,35 @@ export function loginState() {
   const v = ls.json('wg_login', {});
   return { last: v.last || '', streak: +v.streak || 0, total: +v.total || 0, best: +v.best || 0 };
 }
-/** 今日の分を受け取る。もう受け取っていたら null */
+const lotLooks = () => { const v = ls.json('wg_lotlooks', []); return Array.isArray(v) ? v : []; };
+export const xp2Left = () => +(ls.get('wg_xp2') || 0);
+const KIND_JA = { ball: 'ボール', pin: 'ピン', mark: 'マーク' };
+/** くじの中身を3つ決める（7日目はレア以上） */
+function makePrizes(day) {
+  const owned = lotLooks();
+  const free = [];
+  for (const k of Object.keys(LOOKS)) for (const it of LOOKS[k]) if (it.need && it.need.lot && !owned.includes(it.need.lot)) free.push({ key: it.need.lot, name: it.name, kind: KIND_JA[k] });
+  const table = day === 7
+    ? [[40, { type: 'xp', n: 150, rank: 'R' }], [30, { type: 'x2', n: 2, rank: 'R' }], [30, { type: 'look', rank: 'SR' }]]
+    : [[40, { type: 'xp', n: 30, rank: 'N' }], [25, { type: 'xp', n: 60, rank: 'N' }], [18, { type: 'x2', n: 1, rank: 'R' }], [10, { type: 'xp', n: 150, rank: 'R' }], [7, { type: 'look', rank: 'SR' }]];
+  const roll = () => {
+    let r = Math.random() * 100;
+    for (const [w, p] of table) { if ((r -= w) < 0) return { ...p }; }
+    return { ...table[0][1] };
+  };
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    let p = roll();
+    if (p.type === 'look') {
+      const cand = free.filter((f) => !out.some((o) => o.key === f.key));
+      p = cand.length ? { type: 'look', rank: 'SR', ...cand[Math.floor(Math.random() * cand.length)] } : { type: 'xp', n: 300, rank: 'SR' };
+    }
+    out.push(p);
+  }
+  return out;
+}
+export const prizeText = (p) => (p.type === 'xp' ? `+${p.n} XP` : p.type === 'x2' ? `経験値2倍チケット ×${p.n}` : `${p.kind}「${p.name}」`);
+/** 今日の分を受け取る（スタンプの経験値）。もう受け取っていたら null */
 export function claimLogin(now = new Date()) {
   const s = loginState();
   const today = dayKey(now);
@@ -417,15 +451,40 @@ export function claimLogin(now = new Date()) {
   const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const streak = s.last === dayKey(y) ? s.streak + 1 : 1;
   const total = s.total + 1;
-  const next = { last: today, streak, total, best: Math.max(s.best, streak) };
-  ls.setJson('wg_login', next);
   const day = ((streak - 1) % 7) + 1;
+  const next = { last: today, streak, total, best: Math.max(s.best, streak), lot: { prizes: makePrizes(day), pick: null } };
+  ls.setJson('wg_login', next);
   const xp = LOGIN_XP[day - 1];
   addXp(xp);
-  // 今日で手に入った着せかえ
   const got = [];
   for (const k of Object.keys(LOOKS)) for (const it of LOOKS[k]) if (it.need && it.need.login === total) got.push({ ...it, kind: k });
   return { ...next, day, xp, got, broke: s.streak > 1 && streak === 1 };
+}
+/** 今日のくじをまだ引いていなければ、その状態を返す */
+export function pendingLot(now = new Date()) {
+  const v = ls.json('wg_login', {});
+  if (v.last !== dayKey(now) || !v.lot || v.lot.pick != null) return null;
+  const day = ((v.streak - 1) % 7) + 1;
+  return { ...loginState(), lot: v.lot, day, xp: 0, got: [], again: true };
+}
+/** くじを引く（i 番目のカップ） */
+export function pickLot(i) {
+  const v = ls.json('wg_login', {});
+  if (!v.lot || v.lot.pick != null) return null;
+  const p = v.lot.prizes[i];
+  v.lot.pick = i;
+  ls.setJson('wg_login', v);
+  if (p.type === 'xp') addXp(p.n);
+  else if (p.type === 'x2') ls.set('wg_xp2', String(xp2Left() + p.n));
+  else if (p.type === 'look') ls.setJson('wg_lotlooks', [...lotLooks(), p.key]);
+  return p;
+}
+/** 経験値2倍チケットを1枚使う。使えたら true */
+export function useXp2() {
+  const n = xp2Left();
+  if (n <= 0) return false;
+  ls.set('wg_xp2', String(n - 1));
+  return true;
 }
 /** 次にログインで手に入る着せかえ */
 export function nextLoginLook(total = loginState().total) {
@@ -433,3 +492,4 @@ export function nextLoginLook(total = loginState().total) {
   for (const k of Object.keys(LOOKS)) for (const it of LOOKS[k]) if (it.need && it.need.login > total && (!best || it.need.login < best.need.login)) best = { ...it, kind: k };
   return best;
 }
+export const loginPrizes = () => { const v = ls.json('wg_login', {}); return v.lot ? v.lot.prizes : null; };

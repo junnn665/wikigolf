@@ -1,5 +1,5 @@
 // Firebase Realtime Database への接続（都道府県ゲーム・トランプデュエルと共用の odeko-ddb38）
-import { PID } from './util.js?v=19';
+import { PID } from './util.js?v=20';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyARjb_t0hEpQKM_6Wmbzl_H7z-e7rMcKjY',

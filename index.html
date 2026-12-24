@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="ウィキゴルフ">
-  <link rel="stylesheet" href="css/style.css?v=19">
+  <link rel="stylesheet" href="css/style.css?v=20">
 </head>
 <body>
   <div id="app">
@@ -212,7 +212,7 @@
           <li>お題ごとに、最短で何打で行けそうかを自動で調べて<b>パー</b>にします（1〜4）</li>
           <li>パーより1打少ないと<b>バーディー</b>、2打少ないと<b>イーグル</b>、1打でゴールは<b>ホールインワン</b></li>
           <li>パーより多いと<b>ボギー</b>・<b>ダブルボギー</b>…</li>
-          <li><b>査定ポイント</b>：打数（パーで100pt、1打ごとに±25pt）＋タイム（1打10秒以内で+50pt、60秒で0pt）。スピード評価は S・A・B・C・D</li>
+          <li><b>査定ポイント</b>：打数（パーで100pt、1打ごとに±25pt、0〜175pt）＋タイム（合計時間÷パーの「ペース」が12秒以内で最大+50pt、60秒で0pt。打数の点が低いとタイムの点も小さくなる）。スピード評価は S・A・B・C・D</li>
           <li>勝ち負けは打数が先。同じ打数なら早い方が勝ち。フレンド対戦の「タイム込み」ではポイントで勝負</li>
         </ul>
         <h3>ルール</h3>
@@ -367,6 +367,6 @@
   <div class="stamp-pop" id="stamp-pop" aria-live="polite"></div>
 
   <script src="lib/qrcode.min.js"></script>
-  <script type="module" src="js/main.js?v=19"></script>
+  <script type="module" src="js/main.js?v=20"></script>
 </body>
 </html>

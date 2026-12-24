@@ -1,6 +1,6 @@
 // ゴルフらしさ：パー（最短打数）・ハザード・スコアの呼び名・ハンディキャップ
-import * as wiki from './wiki.js?v=19';
-import { ls } from './util.js?v=19';
+import * as wiki from './wiki.js?v=20';
+import { ls } from './util.js?v=20';
 
 const HUBS = ['日本', 'アメリカ合衆国', '東京都', '英語', '中華人民共和国', 'イギリス', 'フランス', 'ドイツ', '日本語', 'ヨーロッパ',
   '第二次世界大戦', '20世紀', '21世紀', '江戸時代', '明治', '昭和', '世界', '動物', '植物', '科学', '歴史', '文化', '食品', '生物'];
@@ -105,19 +105,20 @@ export async function prepareHole(t, { ms = 9000 } = {}) {
 }
 
 /**
- * 査定ポイント：打数（パーとの差）＋タイム（1打あたりの秒数）
- *  打数：パーで100、1打少ないごとに+25、多いごとに−25（10〜175）
- *  タイム：1打10秒以内で+50、60秒で0（その間は比例）
- *  スピード評価 S（〜12秒/打）A（〜20）B（〜35）C（〜60）D
+ * 査定ポイント：打数（パーとの差）＋タイム（合計時間をパーで割った「ペース」）
+ *  打数：パーで100、1打少ないごとに+25、多いごとに−25（0〜175）
+ *  タイム：ペース12秒以内で最大50、60秒で0。さらに打数の点に比例（打数が悪いと速くても伸びない）
+ *  ※ むかしは「1打あたりの秒数」で見ていたため、たくさん打つほど速い判定になっていた
+ *  スピード評価 S（ペース〜12秒）A（〜20）B（〜35）C（〜60）D
  */
 /** クラブを使ったぶんの減点（#13）：アイアン −10・パター −15（ドライバーは1打かかるので減点なし） */
 export const clubPenalty = (clubs) => (clubs ? (clubs.i ? 10 : 0) + (clubs.p ? 15 : 0) : 0);
 export function rating(strokes, par, ms, done = true, clubs = null) {
   if (!done || ms == null) return null;
   const p = par == null ? 4 : par;
-  const base = Math.max(10, Math.min(175, 100 - 25 * (strokes - p)));
-  const spd = ms / 1000 / Math.max(1, strokes);
-  const bonus = Math.round(Math.max(0, Math.min(1, (60 - spd) / 50)) * 50);
+  const base = Math.max(0, Math.min(175, 100 - 25 * (strokes - p)));
+  const spd = ms / 1000 / Math.max(1, p);
+  const bonus = Math.round(Math.max(0, Math.min(1, (60 - spd) / 48)) * 50 * Math.min(1, base / 100));
   const grade = spd <= 12 ? 'S' : spd <= 20 ? 'A' : spd <= 35 ? 'B' : spd <= 60 ? 'C' : 'D';
   const pen = clubPenalty(clubs);
   return { pts: Math.max(0, base + bonus - pen), base, bonus, pen, spd, grade };
